@@ -217,18 +217,19 @@ class Editor:
             3,
             "special_range",
             "Special missiles",
-            "Includes BML-U, MLAA and MLAG",
+            "Includes MLAA and MLAG",
         )
-        field(ranges, 4, "rocket_range", "Guided rockets", "URS, URM and URMB")
-        field(ranges, 5, "bomb_range", "Guided bombs", "Conventional bombs")
+        field(ranges, 4, "bml_range", "BML-U", "Match bmlRange in the flight script")
+        field(ranges, 5, "rocket_range", "Guided rockets", "URS, URM and URMB")
+        field(ranges, 6, "bomb_range", "Guided bombs", "Conventional bombs")
         field(
-            ranges, 6, "reach", "Legacy multiplier", "Used when separate ranges are off"
+            ranges, 7, "reach", "Legacy multiplier", "Used when separate ranges are off"
         )
         ttk.Label(
             ranges,
             text="Per-weapon overrides take priority. Clear them to inherit these settings.\nA lock does not guarantee the projectile can fly that far.",
             style="Hint.TLabel",
-        ).grid(row=7, column=0, columnspan=4, sticky="w", pady=12)
+        ).grid(row=8, column=0, columnspan=4, sticky="w", pady=12)
         a = tab("Aircraft", "Campaign, Frontline 59 and Conquest")
         for i, (k, label) in enumerate(
             [

@@ -38,6 +38,7 @@ class FormatTests(unittest.TestCase):
             ("stdm", 0),
             ("stdm2", 0),
             ("bml_reload", 0),
+            ("bml_range", 0),
             ("ammo", 1000),
             ("conquest", "missing"),
             ("reach", float("nan")),
@@ -118,7 +119,8 @@ class GameTests(unittest.TestCase):
         groups = {
             10000: "UGBS UGBL UGBS_Multi3 GBS GBS_Multi3 BDU16 URS URM URMB",
             20000: "MSSL MSSL_Multi2",
-            40000: "BMLAA XMA4 XMA4_Multi2 XMA4_Multi3 SAAM QAAM AGM AGM_Multi2 ADM ADM-1 ASM ASM-1 HVSM HISM EUBM RDBM",
+            50000: "BMLAA",
+            40000: "XMA4 XMA4_Multi2 XMA4_Multi3 SAAM QAAM AGM AGM_Multi2 ADM ADM-1 ASM ASM-1 HVSM HISM EUBM RDBM",
         }
         actual = {
             name: struct.unpack("<f", row["LockonRange"][3])[0]

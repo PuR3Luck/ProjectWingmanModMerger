@@ -135,9 +135,9 @@ rocket.ProjectileMovement=actor("ProjectileMovementComponent")
 rocket.ProjectileMovement.Velocity={X=10000,Y=0,Z=0}
 rocket.ProjectileMovement.HomingAccelerationMagnitude=1000
 tick(7)
-assert(rocket.life==36 and one.life==80 and bomb.life==45 and ai.life==nil)
+assert(rocket.life==36 and one.life==60 and bomb.life==45 and ai.life==nil)
 assert(p.LockonCooldown==0.08 and p.t_TargettingSystemCooldown==0.08)
-assert(one.MissileLifetime==80 and ai.MissileLifetime==10 and rack.life==80)
+assert(one.MissileLifetime==60 and ai.MissileLifetime==10 and rack.life==60)
 assert(rocket.ProjectileMovement.Velocity.Y>0)
 local v=rocket.ProjectileMovement.Velocity
 assert(rocket.ProjectileMovement.HomingAccelerationMagnitude==1250)
@@ -155,10 +155,13 @@ flank.ParentActor.g_Health=0
 tick(14)
 assert(math.abs(two.yaw)>179,"reacquisition")
 reset()
-units={unit(2,4000001,0)}
+units={unit(2,5000001,0)}
 local outside=fire("MISSILE_MICRO_PLAYER_C",p)
 tick(14)
-assert(not outside.yaw,"40 km search bound")
+assert(not outside.yaw,"50 km search bound")
+unit(2,0,5000000)
+tick(24)
+assert(outside.yaw and outside.yaw>0,"50 km inclusive")
 reset()
 units={}
 p.LockonCooldown,p.t_TargettingSystemCooldown=true,0.2
@@ -202,7 +205,7 @@ late.MissileDetonationRadius=nil
 tick(6)
 late.p_CurrentForwardSpeed=50000
 tick(20)
-assert(math.abs(late.p_CurrentForwardSpeed-54000)<0.01 and late.life==90 and late.MissileLifetime==120)
+assert(math.abs(late.p_CurrentForwardSpeed-54000)<0.01 and late.life==60 and late.MissileLifetime==60)
 local inert=fire("CANNON_AI_C",p)
 tick(10)
 assert(inert.p_CurrentForwardSpeed==100000 and not inert.life)
@@ -218,7 +221,7 @@ tick(6)
 assert(pod.w_SalvoProjectileCount==44,"do not alter a firing pod")
 pod.w_Firing=false
 tick(6)
-assert(pod.w_SalvoProjectileCount==96 and pod.w_FireDelay==0.035)
+assert(pod.w_SalvoProjectileCount==96 and pod.w_FireDelay==0.025)
 local swarm={}
 for i=1,pod.w_SalvoProjectileCount do
     local shot=fire("MISSILE_MICRO_C",nil)

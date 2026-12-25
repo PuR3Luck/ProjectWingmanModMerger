@@ -305,6 +305,7 @@ DEFAULTS = dict(
     tiered_ranges=True,
     stdm_range=20000,
     special_range=40000,
+    bml_range=50000,
     rocket_range=10000,
     bomb_range=10000,
     guided=True,
@@ -360,6 +361,8 @@ def lock_range(key, original, c):
         return round(original * c["reach"])
     if key in STANDARD:
         return c["stdm_range"]
+    if key == "BMLAA":
+        return c["bml_range"]
     if key in SPECIAL:
         return c["special_range"]
     return max(10000, original) if original > 0 else 0
@@ -380,6 +383,7 @@ def options(user):
         ("reach", 0.25, 4),
         ("stdm_range", 500, 99999),
         ("special_range", 500, 99999),
+        ("bml_range", 500, 99999),
         ("rocket_range", 500, 99999),
         ("bomb_range", 500, 99999),
         ("ace_level", 1, 10),

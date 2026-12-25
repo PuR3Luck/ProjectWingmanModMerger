@@ -13,7 +13,7 @@ A small, offline Project Wingman mod builder for the Steam 2.x release with Fron
 ## Default profile
 
 - 400 STDM rounds and 250 STDM-2 rounds before mission modifiers, dual lock, 3x other ammunition and 45% reload times for weapons with at least a one-second reload. The two reserves are independent fields on the Weapons tab. Older profiles keep their saved STDM count and default to 250 for STDM-2 when the field is absent. Per-weapon overrides still take priority.
-- **Lock range** sets maximum acquisition distances. STDM and STDM-2 get 20,000 m, special missiles including BML-U get 40,000 m, and guided conventional bombs and rockets get 10,000 m. Close targets remain eligible. Old profiles retain the legacy multiplier until you select separate ranges. Weapon overrides take priority. Guns, unguided standoff weapons, EUFB and railguns retain their original targeting.
+- **Lock range** sets maximum acquisition distances. STDM and STDM-2 get 20,000 m, BML-U gets 50,000 m, other special missiles get 40,000 m, and guided conventional bombs and rockets get 10,000 m. Close targets remain eligible. Old profiles retain the legacy multiplier until you select separate ranges. Weapon overrides take priority. Guns, unguided standoff weapons, EUFB and railguns retain their original targeting.
 - STDM and single-rack MLAA keep their native classes by default. The optional HMAA swap changes the model, damage and behaviour, including against ground targets. Leave it unchecked for the gentler guidance profile. Older saved profiles may still have it enabled.
 - Experimental guided targeting for conventional bombs and rockets uses the game's guided bomb and ground missile filters. Some original names still say unguided. URS salvo size increases to ten. The package alone changes targeting eligibility. See the optional flight script for steering and damage.
 - 21 campaign aircraft and three Conquest Mk.II variants. The Frontline 59 table uses main-campaign models, skins and stats. Existing hardpoint counts remain in place, including empty rails. The primary slot is STDM. Each active special slot gets 41 IDs including racks, internal guns, railguns, BML-U and experimental weapons. Aircraft with fixed loadouts are experimental. Some weapons may clip or fail to fire. Cut airframes are opt-in. Existing saves may override purchase and unlock flags.
@@ -33,8 +33,8 @@ The Lua script is separate from the package and the AI mod. It uses the same pla
 
 | Setting | Default | Intended effect |
 |---|---:|---|
-| bmlRange | 40,000 m | Scan in all directions after launch, share targets across the salvo and reacquire on loss |
-| bmlCount / bmlInterval | 96 / 0.035 s | Set idle BML-U pods to 96 projectiles and cap the delay between launches |
+| bmlRange | 50,000 m | Scan in all directions after launch, share targets across the salvo and reacquire on loss |
+| bmlCount / bmlInterval | 96 / 0.025 s | Set idle BML-U pods to 96 projectiles and cap the delay between launches |
 | lockCooldown | 0.08 s | Cap observed decreasing numeric lock and targeting cooldowns. Boolean flags and increasing timers are left alone. HUD acquisition can take longer |
 | angleScale / guidanceScale | 1.95 / 1.35 | Widen supported angle fields up to 90 degrees and scale available guidance coefficients. Regular missiles use 1.15x guidance |
 | accelScale | 1.25x | Scale native steering input and interpolation. Regular missiles use 1.10x |
@@ -45,12 +45,12 @@ The Lua script is separate from the package and the AI mod. It uses the same pla
 | bmlFuse / bmlSplash | 18 / 35 m | Trigger one extra burst near the primary. Secondary hostile targets take up to 55% of scaled damage, falling to zero at the edge |
 | bombDamage / rocketDamage / blastScale | 1.6x / 1.5x / 1.4x | Scale exposed damage and blast fields where present |
 
-Edit the four entries under `profiles` in the installed script. Turn and acceleration are limits on the additional steering per axis. Speed is a one-time launch boost where the game exposes motion data. Life extends shorter positive timers. The fuse multiplier applies to the native detonation distance where available. Blast radius determines how far damage spreads.
+Edit the four entries under `profiles` in the installed script. Turn and acceleration are limits on the additional steering per axis. Speed is a one-time launch boost where the game exposes motion data. Missile life is set to 60 seconds at launch. Rockets and bombs retain their minimum lifetimes. Impacts and scripted destruction can still end a flight early. The fuse multiplier applies to the native detonation distance where available. Blast radius determines how far damage spreads.
 
 | Profile | Turn (°/s) | Acceleration (°/s²) | Speed | Life | Fuse |
 |---|---:|---:|---:|---:|---:|
-| BML-U | 285 | 2,200 | 1.15x | 80 s | 1.30x |
-| Other missiles including STDM | 105 | 780 | 1.08x | 80 s | 1.15x |
+| BML-U | 285 | 2,200 | 1.15x | 60 s | 1.30x |
+| Other missiles including STDM | 105 | 780 | 1.08x | 60 s | 1.15x |
 | Guided rockets | 95 | 760 | 1.10x | 36 s | 1.25x |
 | Guided bombs | 85 | 670 | 1.08x | 45 s | 1.25x |
 

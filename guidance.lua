@@ -1,8 +1,8 @@
 -- Wingman Hangar, optional UE4SS 4.0 flight script. Distances in metres.
 -- Copy as ue4ss/Mods/WingmanGuidance/Scripts/main.lua. Restart after edits.
 local cfg = {
-    bmlRange = 40000, groundRange = 10000,
-    bmlCount = 96, bmlInterval = 0.035,
+    bmlRange = 50000, groundRange = 10000,
+    bmlCount = 96, bmlInterval = 0.025,
     bmlDamage = 2.0, bmlFuse = 18, bmlSplash = 35, splashFraction = 0.55,
     bombDamage = 1.6, rocketDamage = 1.5, blastScale = 1.4,
     -- Flight assists for the player's guided weapons. Rates are per axis.
@@ -10,10 +10,10 @@ local cfg = {
     leadSeconds = 4.0, retention = 1.25, retrySeconds = 0.075,
     tickMs = 25, scanSeconds = 0.4, guidedGround = true,
     distantBml = 1500, distantInterval = 0.05,
-    -- Additional deg/s, deg/s^2, speed factor, minimum positive life (s), fuse factor.
+    -- Additional deg/s, deg/s^2, speed factor, flight life (s), fuse factor.
     profiles = {
-        bml     = {turn=285, accel=2200, speed=1.15, life=80, fuse=1.30},
-        missile = {turn=105, accel=780, speed=1.08, life=80, fuse=1.15,
+        bml     = {turn=285, accel=2200, speed=1.15, life=60, fuse=1.30},
+        missile = {turn=105, accel=780, speed=1.08, life=60, fuse=1.15,
                    guidance=1.15, input=1.10, lead=2.0},
         rocket  = {turn=95,  accel=760,  speed=1.10, life=36, fuse=1.25},
         bomb    = {turn=85,  accel=670,  speed=1.08, life=45, fuse=1.25},
@@ -280,9 +280,12 @@ local function tune(m,t)
     scaled(a,"l_MaxSpeed",profile.speed)
     scaled(a,"VariableLaunchSpeed",profile.speed)
     local ok,life=pcall(function() return a:GetLifeSpan() end)
-    if ok and type(life)=="number" and life>0 and life<profile.life then a:SetLifeSpan(profile.life) end
+    local missile=m.kind=="missile" or m.kind=="bml"
+    if missile or (ok and type(life)=="number" and life>0 and life<profile.life) then
+        a:SetLifeSpan(profile.life)
+    end
     local timer=field(a,"MissileLifetime")
-    if type(timer)=="number" and timer>=1 and timer<profile.life then
+    if type(timer)=="number" and (missile or (timer>=1 and timer<profile.life)) then
         pcall(write,a,"MissileLifetime",profile.life)
     end
     scaled(a,"MissileDetonationRadius",profile.fuse)
