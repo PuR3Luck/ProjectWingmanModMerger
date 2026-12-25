@@ -14,7 +14,7 @@ A small, offline Project Wingman mod builder for the Steam 2.x release with Fron
 
 - 400 STDM rounds and 250 STDM-2 rounds before mission modifiers, dual lock, 3x other ammunition and 45% reload times for weapons with at least a one-second reload. The two reserves are independent fields on the Weapons tab. Older profiles keep their saved STDM count and default to 250 for STDM-2 when the field is absent. Per-weapon overrides still take priority.
 - **Lock range** sets maximum acquisition distances. STDM and STDM-2 get 20,000 m, special missiles including BML-U get 40,000 m, and guided conventional bombs and rockets get 10,000 m. Close targets remain eligible. Old profiles retain the legacy multiplier until you select separate ranges. Weapon overrides take priority. Guns, unguided standoff weapons, EUFB and railguns retain their original targeting.
-- STDM and single-rack MLAA use the existing HMAA weapon class for agility. This can change model, damage and behaviour, including against ground targets. Turn it off to restore their original classes.
+- STDM and single-rack MLAA keep their native classes by default. The optional HMAA swap changes the model, damage and behaviour, including against ground targets. Leave it unchecked for the gentler guidance profile. Older saved profiles may still have it enabled.
 - Experimental guided targeting for conventional bombs and rockets uses the game's guided bomb and ground missile filters. Some original names still say unguided. URS salvo size increases to ten. The package alone changes targeting eligibility. See the optional flight script for steering and damage.
 - 21 campaign aircraft and three Conquest Mk.II variants. The Frontline 59 table uses main-campaign models, skins and stats. Existing hardpoint counts remain in place, including empty rails. The primary slot is STDM. Each active special slot gets 41 IDs including racks, internal guns, railguns, BML-U and experimental weapons. Aircraft with fixed loadouts are experimental. Some weapons may clip or fail to fire. Cut airframes are opt-in. Existing saves may override purchase and unlock flags.
 - The two-crew flag allows existing dialogue where the mission supports it. It adds neither new dialogue nor physical cockpit models.
@@ -36,21 +36,23 @@ The Lua script is separate from the package and the AI mod. It uses the same pla
 | bmlRange | 40,000 m | Scan in all directions after launch, share targets across the salvo and reacquire on loss |
 | bmlCount / bmlInterval | 96 / 0.035 s | Set idle BML-U pods to 96 projectiles and cap the delay between launches |
 | lockCooldown | 0.08 s | Cap observed decreasing numeric lock and targeting cooldowns. Boolean flags and increasing timers are left alone. HUD acquisition can take longer |
-| angleScale / guidanceScale | 1.95 / 1.7 | Widen supported angle fields up to 90 degrees and scale available guidance coefficients |
-| leadSeconds | 4 s | Limit look-ahead for moving targets. Estimate motion from recent positions when the engine reports zero velocity |
+| angleScale / guidanceScale | 1.95 / 1.35 | Widen supported angle fields up to 90 degrees and scale available guidance coefficients. Regular missiles use 1.15x guidance |
+| accelScale | 1.25x | Scale native steering input and interpolation. Regular missiles use 1.10x |
+| leadSeconds | 4 s | Look ahead up to 2 seconds for regular missiles and 4 seconds for the other profiles |
+| distantBml / distantInterval | 1,500 m / 0.05 s | Distant BML-U rounds update at most 20 times per second. Close rounds use the normal 25 ms interval. Missiles share candidate positions within a single update |
 | retention / retrySeconds | 1.25 / 0.075 s | Coast through brief tracking loss, then retry acquisition. Destroyed, immune and friendly targets are excluded |
 | bmlDamage | 2x | Scale native direct damage where available |
-| bmlFuse / bmlSplash | 25 / 55 m | Trigger one extra burst near the primary. Secondary hostile targets take up to 55% of scaled damage, falling to zero at the edge |
-| bombDamage / rocketDamage / blastScale | 1.6x / 1.5x / 2x | Scale exposed damage and blast fields where present |
+| bmlFuse / bmlSplash | 18 / 35 m | Trigger one extra burst near the primary. Secondary hostile targets take up to 55% of scaled damage, falling to zero at the edge |
+| bombDamage / rocketDamage / blastScale | 1.6x / 1.5x / 1.4x | Scale exposed damage and blast fields where present |
 
 Edit the four entries under `profiles` in the installed script. Turn and acceleration are limits on the additional steering per axis. Speed is a one-time launch boost where the game exposes motion data. Life extends shorter positive timers. The fuse multiplier applies to the native detonation distance where available. Blast radius determines how far damage spreads.
 
 | Profile | Turn (°/s) | Acceleration (°/s²) | Speed | Life | Fuse |
 |---|---:|---:|---:|---:|---:|
-| BML-U | 285 | 3,800 | 1.35x | 80 s | 1.75x |
-| Other missiles | 175 | 2,350 | 1.40x | 80 s | 1.75x |
-| Guided rockets | 95 | 1,250 | 1.25x | 36 s | 1.60x |
-| Guided bombs | 85 | 1,150 | 1.20x | 45 s | 1.60x |
+| BML-U | 285 | 2,200 | 1.15x | 80 s | 1.30x |
+| Other missiles including STDM | 105 | 780 | 1.08x | 80 s | 1.15x |
+| Guided rockets | 95 | 760 | 1.10x | 36 s | 1.25x |
+| Guided bombs | 85 | 670 | 1.08x | 45 s | 1.25x |
 
 **BML-U free fire** is enabled by default in Weapons. The package uses the original unguided rocket targeting filter to request manual launch with the normal fire button. It keeps the BML-U launcher and sets the salvo lock limit to 96. The script sets the actual pod count independently of reserve ammo. Select BML-U and fire even with no target box. Air, ship and ground targets in any direction become eligible after launch. Missiles search again when no targets are available. They do not add HUD boxes. Uncheck free fire and rebuild to restore native targeting, especially if playing without the script.
 

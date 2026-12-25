@@ -62,13 +62,51 @@ local function fire(name,owner)
     begin(a)
     return a
 end
+-- UE4SS exposes a lock list as TArray userdata. Treating it as an actor
+-- previously raised "TArray index out of range" and dropped that shot.
+local function locks(items)
+    local list={mock=true}
+    function list:ForEach(fn)
+        for i,obj in ipairs(items) do
+            fn(i,{get=function() return obj end})
+        end
+    end
+    return setmetatable(list,{__index=function() error("TArray index out of range") end})
+end
+tick(2)
+local wing=unit(1,30000,0)
+local left=unit(2,50000,-30000)
+local right=unit(2,50000,30000)
+p.t_CurrentLockedTarget=locks({})
+local delayed=fire("QAAM_C",p)
+tick(2)
+p.t_CurrentTarget=right
+p.t_CurrentLockedTarget=locks({wing,left,right})
+tick(7)
+assert(delayed.yaw and delayed.yaw>0,"empty lock list retries and prefers selected hostile")
+delayed.m_Target=left
+tick(10)
+assert(delayed.yaw<0,"late projectile target takes priority over initial lock list")
+local explicit=fire("QAAM_C",p)
+explicit.m_Target=left
+tick(6)
+assert(explicit.yaw<0,"projectile target overrides HUD selection")
+p.t_CurrentLockedTarget=left
+local single=fire("QAAM_C",p)
+tick(6)
+assert(single.yaw<0,"single target remains supported")
+p.t_CurrentTarget,p.t_CurrentLockedTarget=nil,nil
+p.w_CurrentTargettingAngle=30
+units={}
+reset()
+print("PASS: missing, empty, multiple and single lock targets")
 tick(2)
 p.LockonCooldown,p.t_TargettingSystemCooldown=0.475,0.325
 local rear=unit(2,-100000,0)
 local flank=unit(2,-100000,3000)
 local friendly=unit(1,-100000,1500)
 local neutral=unit(0,-100000,1000)
-local far=unit(2,-100000,6000)
+local far=unit(2,-100000,4000)
 local shield=unit(2,-100000,250)
 shield.Immunity=true
 local one,two=fire("MISSILE_MICRO_C",p),fire("MISSILE_MICRO_PLAYER_C",p)
@@ -95,21 +133,23 @@ bomb.BlastRadius,bomb.w_BaseDamage,bomb.IsReleased=100,100,true
 local rocket=fire("SUB_URS_C",p)
 rocket.ProjectileMovement=actor("ProjectileMovementComponent")
 rocket.ProjectileMovement.Velocity={X=10000,Y=0,Z=0}
+rocket.ProjectileMovement.HomingAccelerationMagnitude=1000
 tick(7)
 assert(rocket.life==36 and one.life==80 and bomb.life==45 and ai.life==nil)
 assert(p.LockonCooldown==0.08 and p.t_TargettingSystemCooldown==0.08)
 assert(one.MissileLifetime==80 and ai.MissileLifetime==10 and rack.life==80)
 assert(rocket.ProjectileMovement.Velocity.Y>0)
 local v=rocket.ProjectileMovement.Velocity
-assert(math.abs(math.sqrt(v.X*v.X+v.Y*v.Y+v.Z*v.Z)-12500)<0.1)
-assert(rocket.p_CurrentForwardSpeed==125000 and rack.p_CurrentForwardSpeed==140000)
-assert(one.p_CurrentForwardSpeed==135000 and bomb.p_CurrentForwardSpeed==120000)
+assert(rocket.ProjectileMovement.HomingAccelerationMagnitude==1250)
+assert(math.abs(math.sqrt(v.X*v.X+v.Y*v.Y+v.Z*v.Z)-11000)<0.1)
+assert(math.abs(rocket.p_CurrentForwardSpeed-110000)<0.01 and math.abs(rack.p_CurrentForwardSpeed-108000)<0.01)
+assert(math.abs(one.p_CurrentForwardSpeed-115000)<0.01 and math.abs(bomb.p_CurrentForwardSpeed-108000)<0.01)
 assert(ai.p_CurrentForwardSpeed==100000 and ai.MissileDetonationRadius==1000)
-assert(one.MissileDetonationRadius==1750 and rack.MissileDetonationRadius==1750)
-assert(rocket.MissileDetonationRadius==1600 and bomb.MissileDetonationRadius==1600)
-assert(bomb.BlastRadius==200 and bomb.w_BaseDamage==160 and bomb.yaw>0)
+assert(one.MissileDetonationRadius==1300 and rack.MissileDetonationRadius==1150)
+assert(rocket.MissileDetonationRadius==1250 and bomb.MissileDetonationRadius==1250)
+assert(bomb.BlastRadius==140 and bomb.w_BaseDamage==160 and bomb.yaw>0)
 assert(rocket.g_BaseDamage==150 and rocket.yaw>bomb.yaw)
-assert(rack.GuidanceFactor==1.7 and rack.yaw>rocket.yaw)
+assert(rack.GuidanceFactor==1.15 and rack.yaw>rocket.yaw)
 one.dead=true
 flank.ParentActor.g_Health=0
 tick(14)
@@ -132,11 +172,11 @@ local crossing=fire("MSSL_C",p)
 crossing.m_Target=moving
 tick(3)
 local first=crossing.yaw
-assert(first>0 and first<175*0.025,"turn acceleration starts below cap")
+assert(math.abs(first-780*0.025^2)<0.001,"gentler first steering step")
 tick(1)
-assert(crossing.yaw-first>first and crossing.yaw-first<=175*0.025,"turn ramp")
+assert(crossing.yaw-first>first and crossing.yaw-first<=105*0.025,"turn ramp")
 tick(8)
-assert(crossing.yaw>13 and crossing.yaw<16,"lead on a crossing target")
+assert(crossing.yaw>12 and crossing.yaw<14,"limited lead on a crossing target")
 moving.ParentActor.pos.Y=300000
 tick(1)
 local before=crossing.yaw
@@ -162,7 +202,7 @@ late.MissileDetonationRadius=nil
 tick(6)
 late.p_CurrentForwardSpeed=50000
 tick(20)
-assert(late.p_CurrentForwardSpeed==70000 and late.life==90 and late.MissileLifetime==120)
+assert(math.abs(late.p_CurrentForwardSpeed-54000)<0.01 and late.life==90 and late.MissileLifetime==120)
 local inert=fire("CANNON_AI_C",p)
 tick(10)
 assert(inert.p_CurrentForwardSpeed==100000 and not inert.life)
@@ -202,5 +242,20 @@ for _,shot in ipairs(swarm) do
     counts[group]=counts[group]+1
 end
 assert(counts[1]==32 and counts[2]==32 and counts[3]==32,"96 missiles shared among air, ship and ground without HUD targets")
+reset()
+units={}
+tick(2)
+local lookups=0
+for i=1,120 do
+    local u=unit(2,500000+i*1000,i*4000)
+    function u.ParentActor:K2_GetActorLocation() lookups=lookups+1 return self.pos end
+end
+for i=1,96 do fire("MISSILE_MICRO_PLAYER_C",p) end
+tick(1)
+assert(lookups<=120+96 and lookups>=120,"share candidate positions within each tick")
+local startingReads=lookups
+tick(4)
+assert(lookups-startingReads==2*96,"throttle distant swarm updates")
+print("PASS: shared target samples and distant swarm timing")
 print("PASS: 96-shot pod, empty HUD, delayed targets, all directions and hostile-only distribution")
 print("PASS: ownership, launch, lock time and angle, turn ramp, response, lead, retention, speed, life, radii and salvo targeting")

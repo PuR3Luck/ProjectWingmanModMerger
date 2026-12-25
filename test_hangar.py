@@ -67,7 +67,8 @@ class GameTests(unittest.TestCase):
         w = tables["DWeaponDB"]
         self.assertEqual(h.integer(w["MSSL"]["WeaponAmmo"][3]), 400)
         self.assertEqual(h.integer(w["MSSL_Multi2"]["WeaponAmmo"][3]), 250)
-        self.assertEqual(w["MSSL"]["WeaponClass"][3], w["QAAM"]["WeaponClass"][3])
+        for key in ("MSSL", "XMA4"):
+            self.assertNotEqual(w[key]["WeaponClass"][3], w["QAAM"]["WeaponClass"][3])
         self.assertEqual(w["URS"]["TargetType"][3], w["AGM"]["TargetType"][3])
         self.assertEqual(w["UGBL"]["TargetType"][3], w["GBS"]["TargetType"][3])
         for t in ("DB_MF_Aircraft", "DB_Aircraft"):
@@ -91,6 +92,11 @@ class GameTests(unittest.TestCase):
                     )
         self.assertFalse(any("Allied" in key for key in tables))
         self.assertEqual(buf, h.build(GAME, {})[0])
+
+    def test_high_agility_opt_in(self):
+        rows = self.tables(h.build(GAME, {"high_agility": True})[0])["DWeaponDB"]
+        for key in ("MSSL", "XMA4"):
+            self.assertEqual(rows[key]["WeaponClass"][3], rows["QAAM"]["WeaponClass"][3])
 
     def test_separate_reserves(self):
         _, report = h.build(GAME, {"stdm": 515, "stdm2": 123, "ammo": 10})

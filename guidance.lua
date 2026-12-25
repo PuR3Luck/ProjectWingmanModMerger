@@ -3,18 +3,20 @@
 local cfg = {
     bmlRange = 40000, groundRange = 10000,
     bmlCount = 96, bmlInterval = 0.035,
-    bmlDamage = 2.0, bmlFuse = 25, bmlSplash = 55, splashFraction = 0.55,
-    bombDamage = 1.6, rocketDamage = 1.5, blastScale = 2.0,
+    bmlDamage = 2.0, bmlFuse = 18, bmlSplash = 35, splashFraction = 0.55,
+    bombDamage = 1.6, rocketDamage = 1.5, blastScale = 1.4,
     -- Flight assists for the player's guided weapons. Rates are per axis.
-    lockCooldown = 0.08, angleScale = 1.95, guidanceScale = 1.7,
+    lockCooldown = 0.08, angleScale = 1.95, guidanceScale = 1.35, accelScale = 1.25,
     leadSeconds = 4.0, retention = 1.25, retrySeconds = 0.075,
     tickMs = 25, scanSeconds = 0.4, guidedGround = true,
+    distantBml = 1500, distantInterval = 0.05,
     -- Additional deg/s, deg/s^2, speed factor, minimum positive life (s), fuse factor.
     profiles = {
-        bml     = {turn=285, accel=3800, speed=1.35, life=80, fuse=1.75},
-        missile = {turn=175, accel=2350, speed=1.40, life=80, fuse=1.75},
-        rocket  = {turn=95,  accel=1250, speed=1.25, life=36, fuse=1.60},
-        bomb    = {turn=85,  accel=1150, speed=1.20, life=45, fuse=1.60},
+        bml     = {turn=285, accel=2200, speed=1.15, life=80, fuse=1.30},
+        missile = {turn=105, accel=780, speed=1.08, life=80, fuse=1.15,
+                   guidance=1.15, input=1.10, lead=2.0},
+        rocket  = {turn=95,  accel=760,  speed=1.10, life=36, fuse=1.25},
+        bomb    = {turn=85,  accel=670,  speed=1.08, life=45, fuse=1.25},
     }
 }
 local kinds = {}
@@ -94,7 +96,7 @@ local function steer(m,r,dt)
     if speed>100 and m.velocity then
         -- Refine the game's aim point for crossing or receding targets.
         for _=1,3 do
-            aim=advance(r,m.velocity,math.min(cfg.leadSeconds,length(aim)/speed))
+            aim=advance(r,m.velocity,math.min(profile.lead or cfg.leadSeconds,length(aim)/speed))
         end
     end
     local x,y,z=aim.x,aim.y,aim.z
@@ -140,14 +142,59 @@ local function scan(t)
     if nextScan and t<nextScan then return end
     pool={}
     for _,u in ipairs(FindAllOf("GameUnit_C") or {}) do
-        if hostile(u) then pool[#pool+1]=u end
+        if hostile(u) then pool[#pool+1]={unit=u,id=u:GetAddress()} end
     end
     nextScan=t+cfg.scanSeconds
 end
+-- Each candidate gets at most one location query per guidance tick.
+-- Only cache plain numbers across Lua calls, never temporary FVector wrappers.
+local function candidate(entry,t)
+    if entry.stamp~=t then
+        local u=entry.unit
+        entry.stamp,entry.pos=t,nil
+        if hostile(u) then
+            local pos=u.ParentActor:K2_GetActorLocation()
+            entry.pos={X=pos.X,Y=pos.Y,Z=pos.Z}
+        end
+    end
+    return entry.pos
+end
+local function distance2(a,b)
+    local x,y,z=a.X-b.X,a.Y-b.Y,a.Z-b.Z
+    return x*x+y*y+z*z
+end
 local function release(m)
     if m.key then assigned[m.key]=math.max(0,(assigned[m.key] or 1)-1) end
-    m.key,m.unit,m.previous=nil,nil,nil
+    m.key,m.unit,m.previous,m.fallback=nil,nil,nil,nil
     m.lastSeen,m.lastPos,m.velocity,m.yawRate,m.pitchRate=nil,nil,nil,nil,nil
+end
+-- Lock fields can contain either an actor or a UE4SS TArray. Both are
+-- userdata, but indexing an array with an actor method name can throw.
+local function asUnit(o)
+    if not valid(o) then return end
+    if nameOf(o)~="GameUnit_C" then o=field(o,"g_SelfGameUnitRef") end
+    if valid(o) and nameOf(o)=="GameUnit_C" and hostile(o) then return o end
+end
+local function readLocks(value)
+    if type(value)~="userdata" then return end
+    if type(field(value,"ForEach"))~="function" then return asUnit(value) end
+    local best
+    local ok,current=pcall(asUnit,field(pawn,"t_CurrentTarget"))
+    if not ok then current=nil end
+    value:ForEach(function(_,ref)
+        local good,u=pcall(function() return asUnit(ref:get()) end)
+        if good and u and (not best or same(u,current)) then best=u end
+    end)
+    return best
+end
+local function resolveLock(value)
+    local ok,u=pcall(readLocks,value)
+    if ok then return u end
+    once("lockread","Unreadable lock reference, retrying: "..tostring(u))
+    return nil
+end
+local function projectileTarget(a)
+    return resolveLock(field(a,"m_Target")) or resolveLock(field(a,"t_Target"))
 end
 local function pick(m,pos,t)
     release(m)
@@ -155,29 +202,28 @@ local function pick(m,pos,t)
     if m.kind=="bml" then
         scan(t)
         local best
-        for _,u in ipairs(pool) do
-            if hostile(u) then
-                local dist=length(delta(u.ParentActor:K2_GetActorLocation(),pos))
-                local id=u:GetAddress()
-                local score=dist+100*cfg.bmlRange*(assigned[id] or 0)
-                if dist<=100*cfg.bmlRange and (not best or score<best) then
-                    m.unit,m.key,best=u,id,score
+        local max2=(100*cfg.bmlRange)^2
+        local origin={X=pos.X,Y=pos.Y,Z=pos.Z}
+        for _,entry in ipairs(pool) do
+            local location=candidate(entry,t)
+            if location then
+                local dist2=distance2(location,origin)
+                local score=dist2+max2*(assigned[entry.id] or 0)
+                if dist2<=max2 and (not best or score<best) then
+                    m.unit,m.key,best=entry.unit,entry.id,score
                 end
             end
         end
         if m.key then assigned[m.key]=(assigned[m.key] or 0)+1 end
     else
-        for _,k in ipairs({"m_Target","t_Target"}) do
-            local u=field(a,k)
-            if valid(u) and nameOf(u)~="GameUnit_C" then u=field(u,"g_SelfGameUnitRef") end
-            if valid(u) and nameOf(u)=="GameUnit_C" and hostile(u) then m.unit=u break end
-        end
-        if not m.unit and m.kind=="missile" and t-m.started<0.15 then
-            local u=field(pawn,"t_CurrentLockedTarget")
-            if valid(u) and nameOf(u)=="GameUnit_C" and hostile(u) then m.unit=u end
+        m.unit=projectileTarget(a)
+        if not m.unit and m.kind=="missile" and t-m.started<0.25 then
+            m.unit=resolveLock(field(pawn,"t_CurrentLockedTarget"))
+            m.fallback=m.unit~=nil
+            if m.fallback then once("locklist","Using launch lock while waiting for projectile target") end
         end
         if not m.unit and m.kind~="missile" then
-            local u=pawn.t_CurrentTarget
+            local u=resolveLock(field(pawn,"t_CurrentTarget"))
             if hostile(u) then
                 local n=nameOf(u.ParentActor)
                 if (n:find("^GroundUnit") or n:find("^ShipUnit") or n:find("^LandShip"))
@@ -196,13 +242,14 @@ local function burst(m,t)
     scan(t)
     local center=m.unit.ParentActor:K2_GetActorLocation()
     local hit={[m.unit.ParentActor:GetAddress()]=true}
-    for _,u in ipairs(pool) do
-        if hostile(u) and not hit[u.ParentActor:GetAddress()] then
-            local d=length(delta(u.ParentActor:K2_GetActorLocation(),center))/100
-            if d<cfg.bmlSplash then
-                hit[u.ParentActor:GetAddress()]=true
-                u.ParentActor:ApplyHit(damage*cfg.splashFraction*(1-d/cfg.bmlSplash),pawn.t_PlayerGameUnitRef)
-            end
+    for _,entry in ipairs(pool) do
+        local pos=candidate(entry,t)
+        local u=entry.unit
+        local d2=pos and distance2(pos,center)
+        if d2 and d2<(cfg.bmlSplash*100)^2 and hostile(u) and not hit[u.ParentActor:GetAddress()] then
+            local d=math.sqrt(d2)/100
+            hit[u.ParentActor:GetAddress()]=true
+            u.ParentActor:ApplyHit(damage*cfg.splashFraction*(1-d/cfg.bmlSplash),pawn.t_PlayerGameUnitRef)
         end
     end
 end
@@ -228,7 +275,7 @@ local function tune(m,t)
     m.movement=field(a,"ProjectileMovement")
     if valid(m.movement) then
         scaled(m.movement,"MaxSpeed",profile.speed)
-        scaled(m.movement,"HomingAccelerationMagnitude",cfg.guidanceScale)
+        scaled(m.movement,"HomingAccelerationMagnitude",profile.input or cfg.accelScale)
     end
     scaled(a,"l_MaxSpeed",profile.speed)
     scaled(a,"VariableLaunchSpeed",profile.speed)
@@ -247,9 +294,11 @@ local function tune(m,t)
     elseif m.kind=="rocket" then
         scaled(a,"g_BaseDamage",cfg.rocketDamage)
     end
-    for _,k in ipairs({"BombInterpSpeed","GuidanceFactor","MissileInputMultiplier",
-        "l_Turn speed","l_YawSpeed","l_PitchInterpSpeed","l_YawInterpSpeed"}) do
-        scaled(a,k,cfg.guidanceScale)
+    for _,k in ipairs({"BombInterpSpeed","GuidanceFactor","l_Turn speed","l_YawSpeed"}) do
+        scaled(a,k,profile.guidance or cfg.guidanceScale)
+    end
+    for _,k in ipairs({"MissileInputMultiplier","l_PitchInterpSpeed","l_YawInterpSpeed"}) do
+        scaled(a,k,profile.input or cfg.accelScale)
     end
     for _,k in ipairs({"ConeAngle","LockOnAngle"}) do
         local n=field(a,k)
@@ -282,7 +331,22 @@ local function flight(m,t,dt)
     end
     if t-m.started>math.max(100,cfg.profiles[m.kind].life) then return true end
     if not m.boosted and t-m.started<1 then boost(m) end
+    if m.kind=="bml" then
+        if not m.unit and m.retry and t<m.retry then return end
+        if m.lastTick and m.previous and dot(m.previous,m.previous)>(cfg.distantBml*100)^2 then
+            if t-m.lastTick+0.00001<cfg.distantInterval then return end
+            dt=math.min(0.1,t-m.lastTick)
+        end
+        m.lastTick=t
+    end
     local pos=a:K2_GetActorLocation()
+    if m.fallback and t-m.started<0.5 then
+        local native=projectileTarget(a)
+        if native then
+            if not same(native,m.unit) then release(m) end
+            m.unit,m.fallback=native,false
+        end
+    end
     if not hostile(m.unit) then
         -- Coast through a short loss of targetability. No bursts while coasting.
         if enemy(m.unit) and m.lastSeen and t-m.lastSeen<=cfg.retention and m.previous then
