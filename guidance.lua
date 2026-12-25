@@ -7,6 +7,12 @@ local cfg = {
     bombDamage = 1.6, rocketDamage = 1.5, blastScale = 1.4,
     -- Flight assists for the player's guided weapons. Rates are per axis.
     lockCooldown = 0.08, angleScale = 1.95, guidanceScale = 1.35, accelScale = 1.25,
+    missileMode = "bearing", -- "prediction" restores the old flight assist
+    missileLife = {
+        MSSL=60, QAAM=60, XMA=60, HISM=60, HVSM=60, AGM=60,
+        SAAM=60, ASM=60, AAD=60, RDBM=60, EUBM=60,
+        MISSILE_MICRO=60, MISSILE_MICRO_PLAYER=60,
+    },
     leadSeconds = 4.0, retention = 1.25, retrySeconds = 0.075,
     tickMs = 25, scanSeconds = 0.4, guidedGround = true,
     distantBml = 1500, distantInterval = 0.05,
@@ -87,20 +93,43 @@ local function motion(m,target,t)
     end
     m.lastPos,m.lastSeen,m.velocity=pos,t,v
 end
+-- Game-only bearing assist. Read the change in target direction from two
+-- world-space samples, independent of the rotation applied by the game.
+local function bearing(m,r,f)
+    local prev=m.previous
+    if not prev or m.coasting then return r.x,r.y,r.z end
+    local d2=dot(r,r)
+    local old2=dot(prev,prev)
+    if d2<1 or d2>=old2 then return r.x,r.y,r.z end
+    local d=math.sqrt(d2)
+    local facing=(r.x*f.X+r.y*f.Y+r.z*f.Z)/d
+    -- Turn a rear-facing BML-U toward its target before following drift.
+    if facing<0.8 then return r.x,r.y,r.z end
+    local scale=d/math.sqrt(old2)
+    local dx,dy,dz=r.x-prev.x*scale,r.y-prev.y*scale,r.z-prev.z*scale
+    if dx*dx+dy*dy+dz*dz>0.04*d2 then return r.x,r.y,r.z end
+    local gain=math.min(3,0.8*scale/(1-scale))
+    return f.X*d+gain*dx,f.Y*d+gain*dy,f.Z*d+gain*dz
+end
 local function steer(m,r,dt)
     local a,profile=m.actor,cfg.profiles[m.kind]
-    local speed=field(a,"p_CurrentForwardSpeed")
-    if type(speed)~="number" or speed<=100 then speed=length(vec(a:GetVelocity())) end
-    if speed<=100 and valid(m.movement) then speed=length(vec(m.movement.Velocity)) end
-    local aim=r
-    if speed>100 and m.velocity then
-        -- Refine the game's aim point for crossing or receding targets.
-        for _=1,3 do
-            aim=advance(r,m.velocity,math.min(profile.lead or cfg.leadSeconds,length(aim)/speed))
-        end
-    end
-    local x,y,z=aim.x,aim.y,aim.z
     local f=a:GetActorForwardVector()
+    local x,y,z
+    if m.life and cfg.missileMode=="bearing" then
+        x,y,z=bearing(m,r,f)
+    else
+        local speed=field(a,"p_CurrentForwardSpeed")
+        if type(speed)~="number" or speed<=100 then speed=length(vec(a:GetVelocity())) end
+        if speed<=100 and valid(m.movement) then speed=length(vec(m.movement.Velocity)) end
+        local aim=r
+        if speed>100 and m.velocity then
+            -- Refine the game's aim point for crossing or receding targets.
+            for _=1,3 do
+                aim=advance(r,m.velocity,math.min(profile.lead or cfg.leadSeconds,length(aim)/speed))
+            end
+        end
+        x,y,z=aim.x,aim.y,aim.z
+    end
     local function pitch(dx,dy,dz) return math.deg(math.atan(dz,math.sqrt(dx*dx+dy*dy))) end
     local yaw,tilt
     yaw,m.yawRate=step(math.deg(math.atan(f.Y,f.X)),math.deg(math.atan(y,x)),m.yawRate or 0,profile,dt)
@@ -282,11 +311,11 @@ local function tune(m,t)
     local ok,life=pcall(function() return a:GetLifeSpan() end)
     local missile=m.kind=="missile" or m.kind=="bml"
     if missile or (ok and type(life)=="number" and life>0 and life<profile.life) then
-        a:SetLifeSpan(profile.life)
+        a:SetLifeSpan(m.life or profile.life)
     end
     local timer=field(a,"MissileLifetime")
     if type(timer)=="number" and (missile or (timer>=1 and timer<profile.life)) then
-        pcall(write,a,"MissileLifetime",profile.life)
+        pcall(write,a,"MissileLifetime",m.life or profile.life)
     end
     scaled(a,"MissileDetonationRadius",profile.fuse)
     scaled(a,"BlastRadius",cfg.blastScale)
@@ -332,7 +361,7 @@ local function flight(m,t,dt)
         if launched==nil and valid(a:GetAttachParentActor()) then return end
         tune(m,t)
     end
-    if t-m.started>math.max(100,cfg.profiles[m.kind].life) then return true end
+    if t-m.started>(m.life or math.max(100,cfg.profiles[m.kind].life)) then return true end
     if not m.boosted and t-m.started<1 then boost(m) end
     if m.kind=="bml" then
         if not m.unit and m.retry and t<m.retry then return end
@@ -357,8 +386,8 @@ local function flight(m,t,dt)
             local shift=advance(vec(pos),m.lastShotPos,-1)
             if length(shift)<200000*elapsed+5000 then
                 local estimate=advance(advance(m.previous,m.velocity,elapsed),shift,-1)
-                steer(m,estimate,dt)
                 m.coasting=true
+                steer(m,estimate,dt)
                 return
             end
         end
@@ -373,16 +402,22 @@ local function flight(m,t,dt)
         m.burst=true
         burst(m,t)
     end
-    m.previous=r
     if t-m.started>=0.04 then steer(m,r,dt) end
+    m.previous=r
 end
 local function track(a,rack)
     if not valid(a) then return end
-    local kind=kinds[nameOf(a)]
+    local class=nameOf(a)
+    local kind=kinds[class]
     if not kind then return end
     local key=a:GetAddress()
     if not shots[key] or not valid(shots[key].actor) then
-        shots[key]={actor=a,kind=kind,wait=0}
+        local life
+        if kind=="missile" or kind=="bml" then
+            life=cfg.missileLife[class:sub(1,-3)]
+            if type(life)~="number" or not (life>0 and life<math.huge) then life=cfg.profiles[kind].life end
+        end
+        shots[key]={actor=a,kind=kind,wait=0,life=life}
     end
     if rack then shots[key].rack=true end
 end

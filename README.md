@@ -38,14 +38,22 @@ The Lua script is separate from the package and the AI mod. It uses the same pla
 | lockCooldown | 0.08 s | Cap observed decreasing numeric lock and targeting cooldowns. Boolean flags and increasing timers are left alone. HUD acquisition can take longer |
 | angleScale / guidanceScale | 1.95 / 1.35 | Widen supported angle fields up to 90 degrees and scale available guidance coefficients. Regular missiles use 1.15x guidance |
 | accelScale | 1.25x | Scale native steering input and interpolation. Regular missiles use 1.10x |
-| leadSeconds | 4 s | Look ahead up to 2 seconds for regular missiles and 4 seconds for the other profiles |
+| missileMode | `"bearing"` | PN-style steering for player missiles. Use `"prediction"` for the previous aim-point model |
+| missileLife | 60 s per class | Set each projectile class independently in the installed Lua script |
+| leadSeconds | 4 s | Used by bombs, rockets and optional prediction mode. Regular missiles override this with 2 seconds in prediction mode |
 | distantBml / distantInterval | 1,500 m / 0.05 s | Distant BML-U rounds update at most 20 times per second. Close rounds use the normal 25 ms interval. Missiles share candidate positions within a single update |
 | retention / retrySeconds | 1.25 / 0.075 s | Coast through brief tracking loss, then retry acquisition. Destroyed, immune and friendly targets are excluded |
 | bmlDamage | 2x | Scale native direct damage where available |
 | bmlFuse / bmlSplash | 18 / 35 m | Trigger one extra burst near the primary. Secondary hostile targets take up to 55% of scaled damage, falling to zero at the edge |
 | bombDamage / rocketDamage / blastScale | 1.6x / 1.5x / 1.4x | Scale exposed damage and blast fields where present |
 
-Edit the four entries under `profiles` in the installed script. Turn and acceleration are limits on the additional steering per axis. Speed is a one-time launch boost where the game exposes motion data. Missile life is set to 60 seconds at launch. Rockets and bombs retain their minimum lifetimes. Impacts and scripted destruction can still end a flight early. The fuse multiplier applies to the native detonation distance where available. Blast radius determines how far damage spreads.
+**Missile lifetime and tracking**
+
+In `main.lua`, change individual entries under `missileLife` and restart the game. For example, `MSSL=45` changes the standard missile timer while `QAAM=60` stays at a minute. Both BML-U variants have separate entries (`MISSILE_MICRO` and `MISSILE_MICRO_PLAYER`). Launchers sharing a projectile class share its timer. Missing or invalid values fall back to the profile life.
+
+Bearing mode uses the change in target direction between game updates. It steers directly during initial acquisition, wide turns, interrupted tracking or when distance stops decreasing. It reuses existing position samples and skips the three prediction iterations. Native game steering still runs. Test both modes against crossing aircraft in Free Mission.
+
+Edit the four entries under `profiles` in the installed script. Turn and acceleration are limits on the additional steering per axis. Speed is a one-time launch boost where the game exposes motion data. Missile life defaults to 60 seconds at launch. Rockets and bombs retain their minimum lifetimes. Impacts and scripted destruction can still end a flight early. The fuse multiplier applies to the native detonation distance where available. Blast radius determines how far damage spreads.
 
 | Profile | Turn (°/s) | Acceleration (°/s²) | Speed | Life | Fuse |
 |---|---:|---:|---:|---:|---:|

@@ -173,13 +173,18 @@ local moving=unit(2,300000,0)
 function moving.ParentActor:GetVelocity() return {X=0,Y=35000,Z=0} end
 local crossing=fire("MSSL_C",p)
 crossing.m_Target=moving
-tick(3)
-local first=crossing.yaw
-assert(math.abs(first-780*0.025^2)<0.001,"gentler first steering step")
 tick(1)
-assert(crossing.yaw-first>first and crossing.yaw-first<=105*0.025,"turn ramp")
-tick(8)
-assert(crossing.yaw>12 and crossing.yaw<14,"limited lead on a crossing target")
+for i=1,10 do
+    crossing.pos.X=i*2700
+    tick(1)
+end
+assert(crossing.yaw==0,"steady bearing ignores misleading reported velocity")
+for i=1,10 do
+    crossing.pos.X=crossing.pos.X+2700
+    moving.ParentActor.pos.Y=i*875
+    tick(1)
+end
+assert(crossing.yaw>1 and crossing.yaw<10,"respond to observed drift without projecting two seconds")
 moving.ParentActor.pos.Y=300000
 tick(1)
 local before=crossing.yaw
@@ -262,3 +267,23 @@ assert(lookups-startingReads==2*96,"throttle distant swarm updates")
 print("PASS: shared target samples and distant swarm timing")
 print("PASS: 96-shot pod, empty HUD, delayed targets, all directions and hostile-only distribution")
 print("PASS: ownership, launch, lock time and angle, turn ramp, response, lead, retention, speed, life, radii and salvo targeting")
+-- Run the same game hooks with independent class overrides and the legacy mode.
+local file=assert(io.open("guidance.lua","r"))
+local source=file:read("a")
+file:close()
+local edited=source:gsub("MSSL=60","MSSL=47"):gsub("MISSILE_MICRO=60","MISSILE_MICRO=75")
+edited=edited:gsub('missileMode = "bearing"','missileMode = "prediction"')
+assert(load(edited,"custom timers","t",ctx))()
+units={}
+local testTarget=unit(2,300000,0)
+function testTarget.ParentActor:GetVelocity() return {X=0,Y=35000,Z=0} end
+local standard=fire("MSSL_C",p)
+standard.m_Target=testTarget
+local special=fire("QAAM_C",p)
+local micro=fire("MISSILE_MICRO_C",p)
+local other=fire("MISSILE_MICRO_PLAYER_C",p)
+tick(14)
+assert(standard.life==47 and standard.MissileLifetime==47 and special.life==60)
+assert(micro.life==75 and micro.MissileLifetime==75 and other.life==60)
+assert(standard.yaw>12 and standard.yaw<14,"prediction mode remains selectable")
+print("PASS: separate class timers and prediction fallback")
