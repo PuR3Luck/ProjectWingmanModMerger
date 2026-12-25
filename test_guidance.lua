@@ -226,7 +226,7 @@ tick(6)
 assert(pod.w_SalvoProjectileCount==44,"do not alter a firing pod")
 pod.w_Firing=false
 tick(6)
-assert(pod.w_SalvoProjectileCount==96 and pod.w_FireDelay==0.025)
+assert(pod.w_SalvoProjectileCount==48 and pod.w_FireDelay==0.025)
 local swarm={}
 for i=1,pod.w_SalvoProjectileCount do
     local shot=fire("MISSILE_MICRO_C",nil)
@@ -249,7 +249,7 @@ for _,shot in ipairs(swarm) do
     local group=math.abs(shot.yaw)>179 and 1 or (shot.yaw>0 and 2 or 3)
     counts[group]=counts[group]+1
 end
-assert(counts[1]==32 and counts[2]==32 and counts[3]==32,"96 missiles shared among air, ship and ground without HUD targets")
+assert(counts[1]==16 and counts[2]==16 and counts[3]==16,"48 missiles shared among air, ship and ground without HUD targets")
 reset()
 units={}
 tick(2)
@@ -258,6 +258,7 @@ for i=1,120 do
     local u=unit(2,500000+i*1000,i*4000)
     function u.ParentActor:K2_GetActorLocation() lookups=lookups+1 return self.pos end
 end
+-- Stress test two overlapping 48-shot salvos.
 for i=1,96 do fire("MISSILE_MICRO_PLAYER_C",p) end
 tick(1)
 assert(lookups<=120+96 and lookups>=120,"share candidate positions within each tick")
@@ -265,7 +266,7 @@ local startingReads=lookups
 tick(4)
 assert(lookups-startingReads==2*96,"throttle distant swarm updates")
 print("PASS: shared target samples and distant swarm timing")
-print("PASS: 96-shot pod, empty HUD, delayed targets, all directions and hostile-only distribution")
+print("PASS: 48-shot pod, empty HUD, delayed targets, all directions and hostile-only distribution")
 print("PASS: ownership, launch, lock time and angle, turn ramp, response, lead, retention, speed, life, radii and salvo targeting")
 -- Run the same game hooks with independent class overrides and the legacy mode.
 local file=assert(io.open("guidance.lua","r"))

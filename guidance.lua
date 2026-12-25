@@ -2,7 +2,7 @@
 -- Copy as ue4ss/Mods/WingmanGuidance/Scripts/main.lua. Restart after edits.
 local cfg = {
     bmlRange = 50000, groundRange = 10000,
-    bmlCount = 96, bmlInterval = 0.025,
+    bmlCount = 48, bmlInterval = 0.025,
     bmlDamage = 2.0, bmlFuse = 18, bmlSplash = 35, splashFraction = 0.55,
     bombDamage = 1.6, rocketDamage = 1.5, blastScale = 1.4,
     -- Flight assists for the player's guided weapons. Rates are per axis.

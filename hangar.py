@@ -325,7 +325,7 @@ DEFAULTS = dict(
     retreat=35,
     overrides={},
 )
-OUT = "~Hangar_P.pak"
+OUT = "~Hangar_1_P.pak"
 # The two debug rows and unfinished CBL are deliberately excluded.
 SKIP = {"Empty", "SalvoTest", "===SEPARATOR===", "CBL"}
 STANDARD = {"MSSL", "MSSL_Multi2"}
@@ -440,7 +440,7 @@ def weapons(tab, c):
         if key == "BMLAA":
             reload = c["bml_reload"]
             # One launcher per trigger. The pod's runtime count controls the burst.
-            tab.write(key, "SalvoMaxMultiLock", 96)
+            tab.write(key, "SalvoMaxMultiLock", 48)
             if c["bml_free"]:
                 tab.write(key, "TargetType", manual_salvo)
         # Reuse the shipped high-agility projectile. Keep STDM's universal target filter.
@@ -613,6 +613,10 @@ def build(game, user):
         a = Table(*finish(h, body))
         roster = aircraft(a, c, ids, dlc)
         emit(name, a)
+    # Use the base game's caps even when Better Project W supplies the squads.
+    # The numbered patch takes priority over its unnumbered unit-limit pak.
+    shop = "CQ_AlliedSquadBuyTable"
+    emit(shop, Table(*source(shop)))
     if c["conquest"] != "Stock":
         t = Table(*source("CQ_UnitCount"))
         encounters(t, c["conquest"])

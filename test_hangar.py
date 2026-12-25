@@ -62,7 +62,7 @@ class GameTests(unittest.TestCase):
     def test_installed_profile(self):
         buf, report = h.build(GAME, {})
         tables = self.tables(buf)
-        self.assertEqual(len(tables), 8)
+        self.assertEqual(len(tables), 9)
         self.assertEqual(len(report["weapons"]), 41)
         self.assertEqual(len(report["aircraft"]), 24)
         w = tables["DWeaponDB"]
@@ -91,7 +91,7 @@ class GameTests(unittest.TestCase):
                     self.assertEqual(
                         ids, ["0"] + list(report["weapons"]) if count else ["0"]
                     )
-        self.assertFalse(any("Allied" in key for key in tables))
+        self.assertNotIn("CQ_AlliedSquadronPurchaseTable", tables)
         self.assertEqual(buf, h.build(GAME, {})[0])
 
     def test_high_agility_opt_in(self):
@@ -131,7 +131,7 @@ class GameTests(unittest.TestCase):
             {k: v for k, v in actual.items() if v},
             {k: km for km, keys in groups.items() for k in keys.split()},
         )
-        self.assertEqual(h.integer(rows["BMLAA"]["SalvoMaxMultiLock"][3]), 96)
+        self.assertEqual(h.integer(rows["BMLAA"]["SalvoMaxMultiLock"][3]), 48)
         self.assertEqual(h.integer(rows["BMLAA"]["MaxProjectile"][3]), 1)
         vanilla = self.tables(h.build(GAME, {"bml_free": False, "guided": False})[0])[
             "DWeaponDB"
@@ -160,6 +160,20 @@ class GameTests(unittest.TestCase):
         )
         self.assertEqual(legacy["weapons"]["stdm"]["LockonRange"], 3780)
         self.assertEqual(legacy["weapons"]["urs"]["LockonRange"], 3800)
+
+    def test_stock_hiring(self):
+        _, files, read = h.pak(GAME / "pakchunk0-WindowsNoEditor.pak")
+        path = next(k for k in files if k.endswith("/CQ_AlliedSquadBuyTable.uasset"))
+        before = h.validate(read(path), read(path[:-6] + "uexp"))
+        self.assertTrue(h.OUT.endswith("_1_P.pak"))
+        for mode in ("Stock", "Mixed"):
+            after = self.tables(h.build(GAME, {"conquest": mode})[0])["CQ_AlliedSquadBuyTable"]
+            self.assertEqual(before.keys(), after.keys())
+            self.assertEqual([h.integer(after[str(i)]["UnitLImit"][3]) for i in range(6)],
+                             [6, 6, 6, 3, 3, 2])
+            self.assertEqual([h.integer(after[str(i)]["UnitLImit"][3]) for i in range(6, 18)],
+                             [1, 0, 0] * 4)
+            self.assertEqual(after, before)
 
     def test_presets(self):
         for mode in h.MODES:
