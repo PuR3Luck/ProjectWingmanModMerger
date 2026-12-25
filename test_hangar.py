@@ -36,6 +36,8 @@ class FormatTests(unittest.TestCase):
     def test_bounds(self):
         for key, val in [
             ("stdm", 0),
+            ("stdm2", 0),
+            ("bml_reload", 0),
             ("ammo", 1000),
             ("conquest", "missing"),
             ("reach", float("nan")),
@@ -63,7 +65,8 @@ class GameTests(unittest.TestCase):
         self.assertEqual(len(report["weapons"]), 41)
         self.assertEqual(len(report["aircraft"]), 24)
         w = tables["DWeaponDB"]
-        self.assertEqual(h.integer(w["MSSL"]["WeaponAmmo"][3]), 600)
+        self.assertEqual(h.integer(w["MSSL"]["WeaponAmmo"][3]), 400)
+        self.assertEqual(h.integer(w["MSSL_Multi2"]["WeaponAmmo"][3]), 250)
         self.assertEqual(w["MSSL"]["WeaponClass"][3], w["QAAM"]["WeaponClass"][3])
         self.assertEqual(w["URS"]["TargetType"][3], w["AGM"]["TargetType"][3])
         self.assertEqual(w["UGBL"]["TargetType"][3], w["GBS"]["TargetType"][3])
@@ -89,6 +92,20 @@ class GameTests(unittest.TestCase):
         self.assertFalse(any("Allied" in key for key in tables))
         self.assertEqual(buf, h.build(GAME, {})[0])
 
+    def test_separate_reserves(self):
+        _, report = h.build(GAME, {"stdm": 515, "stdm2": 123, "ammo": 10})
+        self.assertEqual(report["weapons"]["stdm"]["WeaponAmmo"], 515)
+        self.assertEqual(report["weapons"]["stdm2"]["WeaponAmmo"], 123)
+        self.assertEqual(h.options({"stdm": 600})["stdm2"], 250)
+
+    def test_bml_reload(self):
+        _, base = h.build(GAME, {"reload": 0.7})
+        self.assertEqual(base["weapons"]["bmlaa"]["ReloadTime"], 6)
+        _, custom = h.build(GAME, {"bml_reload": 7.5})
+        self.assertEqual(custom["weapons"]["bmlaa"]["ReloadTime"], 7.5)
+        _, merged = h.build(GAME, {"overrides": {"bmlaa": {"ReloadTime": 9}}})
+        self.assertEqual(merged["weapons"]["bmlaa"]["ReloadTime"], 9)
+
     def test_ranges_and_swarm(self):
         buf, _ = h.build(GAME, {})
         rows = self.tables(buf)["DWeaponDB"]
@@ -106,7 +123,19 @@ class GameTests(unittest.TestCase):
             {k: v for k, v in actual.items() if v},
             {k: km for km, keys in groups.items() for k in keys.split()},
         )
-        self.assertEqual(h.integer(rows["BMLAA"]["SalvoMaxMultiLock"][3]), 44)
+        self.assertEqual(h.integer(rows["BMLAA"]["SalvoMaxMultiLock"][3]), 96)
+        self.assertEqual(h.integer(rows["BMLAA"]["MaxProjectile"][3]), 1)
+        vanilla = self.tables(h.build(GAME, {"bml_free": False, "guided": False})[0])[
+            "DWeaponDB"
+        ]
+        self.assertEqual(
+            rows["BMLAA"]["TargetType"][3], vanilla["URS"]["TargetType"][3]
+        )
+        self.assertNotEqual(
+            rows["BMLAA"]["TargetType"][3], vanilla["BMLAA"]["TargetType"][3]
+        )
+        for field in ("WeaponClass", "FiringType", "WeaponAmmo"):
+            self.assertEqual(rows["BMLAA"][field][3], vanilla["BMLAA"][field][3])
         self.assertNotEqual(
             rows["BMLAA"]["WeaponClass"][3], rows["QAAM"]["WeaponClass"][3]
         )

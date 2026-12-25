@@ -2,13 +2,20 @@
 -- Copy as ue4ss/Mods/WingmanGuidance/Scripts/main.lua. Restart after edits.
 local cfg = {
     bmlRange = 40000, groundRange = 10000,
-    bmlDamage = 2.0, bmlFuse = 18, bmlSplash = 55, splashFraction = 0.55,
-    bombDamage = 1.6, rocketDamage = 1.5, blastScale = 1.6,
-    -- Maximum additional steering rates in degrees per second.
-    bmlTurn = 210, missileTurn = 110, groundTurn = 55,
-    angleScale = 1.55, guidanceScale = 1.35, leadSeconds = 2.5,
-    tickMs = 25, scanSeconds = 0.55, guidedGround = true,
-    missileLife = 55, rocketLife = 18
+    bmlCount = 96, bmlInterval = 0.035,
+    bmlDamage = 2.0, bmlFuse = 25, bmlSplash = 55, splashFraction = 0.55,
+    bombDamage = 1.6, rocketDamage = 1.5, blastScale = 2.0,
+    -- Flight assists for the player's guided weapons. Rates are per axis.
+    lockCooldown = 0.08, angleScale = 1.95, guidanceScale = 1.7,
+    leadSeconds = 4.0, retention = 1.25, retrySeconds = 0.075,
+    tickMs = 25, scanSeconds = 0.4, guidedGround = true,
+    -- Additional deg/s, deg/s^2, speed factor, minimum positive life (s), fuse factor.
+    profiles = {
+        bml     = {turn=285, accel=3800, speed=1.35, life=80, fuse=1.75},
+        missile = {turn=175, accel=2350, speed=1.40, life=80, fuse=1.75},
+        rocket  = {turn=95,  accel=1250, speed=1.25, life=36, fuse=1.60},
+        bomb    = {turn=85,  accel=1150, speed=1.20, life=45, fuse=1.60},
+    }
 }
 local kinds = {}
 for _, name in ipairs({"MSSL","QAAM","XMA","HISM","HVSM","AGM","SAAM","ASM","AAD","RDBM","EUBM"}) do
@@ -52,25 +59,50 @@ local function closest(a,b)
     local t=math.max(0,math.min(1,-dot(a,d)/math.max(1,dot(d,d))))
     return length({x=a.x+d.x*t,y=a.y+d.y*t,z=a.z+d.z*t})
 end
-local function step(angle,goal,limit)
+-- Ramp up on a course change and brake at the desired heading.
+local function step(angle,goal,rate,profile,dt)
     local diff=(goal-angle+180)%360-180
-    return angle+math.max(-limit,math.min(limit,diff))
+    if math.abs(diff)<0.001 then return goal,0 end
+    local limit=math.min(profile.turn,math.sqrt(2*profile.accel*math.abs(diff)))
+    local desired=diff<0 and -limit or limit
+    local change=dt*profile.accel
+    rate=rate+math.max(-change,math.min(change,desired-rate))
+    if rate*diff>0 and math.abs(rate*dt)>=math.abs(diff) then return goal,0 end
+    return angle+rate*dt,rate
+end
+local function vec(v) return {x=v.X,y=v.Y,z=v.Z} end
+local function advance(r,v,s)
+    return {x=r.x+v.x*s,y=r.y+v.y*s,z=r.z+v.z*s}
+end
+local function motion(m,target,t)
+    local pos=vec(target:K2_GetActorLocation())
+    local v=vec(target:GetVelocity())
+    -- Some scripted aircraft report no velocity. Reject world-origin shifts.
+    if length(v)<1 and m.lastPos and t>m.lastSeen then
+        local approx=advance(pos,m.lastPos,-1)
+        approx=advance({x=0,y=0,z=0},approx,1/(t-m.lastSeen))
+        if length(approx)<200000 then v=approx end
+    end
+    m.lastPos,m.lastSeen,m.velocity=pos,t,v
 end
 local function steer(m,r,dt)
-    local a=m.actor
-    local rate=cfg.groundTurn
-    if m.kind=="bml" then rate=cfg.bmlTurn elseif m.kind=="missile" then rate=cfg.missileTurn end
+    local a,profile=m.actor,cfg.profiles[m.kind]
     local speed=field(a,"p_CurrentForwardSpeed")
-    local x,y,z=r.x,r.y,r.z
-    if type(speed)=="number" and speed>1000 then
-        local v=m.unit.ParentActor:GetVelocity()
-        local lead=math.min(cfg.leadSeconds,length(r)/speed)
-        x,y,z=x+v.X*lead,y+v.Y*lead,z+v.Z*lead
+    if type(speed)~="number" or speed<=100 then speed=length(vec(a:GetVelocity())) end
+    if speed<=100 and valid(m.movement) then speed=length(vec(m.movement.Velocity)) end
+    local aim=r
+    if speed>100 and m.velocity then
+        -- Refine the game's aim point for crossing or receding targets.
+        for _=1,3 do
+            aim=advance(r,m.velocity,math.min(cfg.leadSeconds,length(aim)/speed))
+        end
     end
+    local x,y,z=aim.x,aim.y,aim.z
     local f=a:GetActorForwardVector()
     local function pitch(dx,dy,dz) return math.deg(math.atan(dz,math.sqrt(dx*dx+dy*dy))) end
-    local yaw=step(math.deg(math.atan(f.Y,f.X)),math.deg(math.atan(y,x)),rate*dt)
-    local tilt=step(pitch(f.X,f.Y,f.Z),pitch(x,y,z),rate*dt)
+    local yaw,tilt
+    yaw,m.yawRate=step(math.deg(math.atan(f.Y,f.X)),math.deg(math.atan(y,x)),m.yawRate or 0,profile,dt)
+    tilt,m.pitchRate=step(pitch(f.X,f.Y,f.Z),pitch(x,y,z),m.pitchRate or 0,profile,dt)
     a:K2_SetActorRotation({Pitch=tilt,Yaw=yaw,Roll=0},true)
     -- Some bomb/rocket actors integrate velocity independently of their heading.
     if valid(m.movement) then
@@ -84,21 +116,26 @@ local function steer(m,r,dt)
 end
 
 local shots,pool,assigned,reported={},{},{},{}
+local pods={}
 local pc,pawn,clock,nextScan,oldAngle,newAngle
+local cooldowns={}
 local function once(k,msg)
     if not reported[k] then reported[k]=true print("[WingmanGuidance] "..msg.."\n") end
 end
 local function reset()
     shots,pool,assigned,reported={},{},{},{}
+    pods={}
+    cooldowns={}
     pc,pawn,clock,nextScan,oldAngle,newAngle=nil,nil,nil,nil,nil,nil
 end
-local function hostile(u)
-    if not valid(u) or u.g_Targettable~=true or u.Immunity or u.PermaDisable then return false end
+local function enemy(u)
+    if not valid(u) or u.Immunity or u.PermaDisable then return false end
     local team=u.g_Team
     if not team or team==0 or team==pawn.g_Team then return false end
     local target=u.ParentActor
     return valid(target) and type(target.g_Health)=="number" and target.g_Health>0
 end
+local function hostile(u) return enemy(u) and u.g_Targettable==true end
 local function scan(t)
     if nextScan and t<nextScan then return end
     pool={}
@@ -110,6 +147,7 @@ end
 local function release(m)
     if m.key then assigned[m.key]=math.max(0,(assigned[m.key] or 1)-1) end
     m.key,m.unit,m.previous=nil,nil,nil
+    m.lastSeen,m.lastPos,m.velocity,m.yawRate,m.pitchRate=nil,nil,nil,nil,nil
 end
 local function pick(m,pos,t)
     release(m)
@@ -131,7 +169,12 @@ local function pick(m,pos,t)
     else
         for _,k in ipairs({"m_Target","t_Target"}) do
             local u=field(a,k)
+            if valid(u) and nameOf(u)~="GameUnit_C" then u=field(u,"g_SelfGameUnitRef") end
             if valid(u) and nameOf(u)=="GameUnit_C" and hostile(u) then m.unit=u break end
+        end
+        if not m.unit and m.kind=="missile" and t-m.started<0.15 then
+            local u=field(pawn,"t_CurrentLockedTarget")
+            if valid(u) and nameOf(u)=="GameUnit_C" and hostile(u) then m.unit=u end
         end
         if not m.unit and m.kind~="missile" then
             local u=pawn.t_CurrentTarget
@@ -142,7 +185,8 @@ local function pick(m,pos,t)
             end
         end
     end
-    m.retry=t+0.25
+    m.retry=t+cfg.retrySeconds
+    if m.kind=="bml" and not m.unit and nextScan then m.retry=nextScan end
 end
 local function burst(m,t)
     -- Keep the primary native impact. Only secondary targets receive scripted splash.
@@ -162,44 +206,72 @@ local function burst(m,t)
         end
     end
 end
+local function boost(m)
+    -- Apply a single boost after launch, even if the motor starts a few ticks late.
+    local a,profile=m.actor,cfg.profiles[m.kind]
+    local speed=field(a,"p_CurrentForwardSpeed")
+    if type(speed)=="number" and speed>100 then
+        m.boosted=pcall(write,a,"p_CurrentForwardSpeed",speed*profile.speed)
+    end
+    if valid(m.movement) then
+        local v=m.movement.Velocity
+        if v and length(vec(v))>100 then
+            local f=profile.speed
+            local ok=pcall(write,m.movement,"Velocity",{X=v.X*f,Y=v.Y*f,Z=v.Z*f})
+            m.boosted=ok or m.boosted
+        end
+    end
+end
 local function tune(m,t)
-    local a=m.actor
+    local a,profile=m.actor,cfg.profiles[m.kind]
     m.started=t
-    if m.kind=="bomb" or m.kind=="rocket" then
-        m.movement=field(a,"ProjectileMovement")
+    m.movement=field(a,"ProjectileMovement")
+    if valid(m.movement) then
+        scaled(m.movement,"MaxSpeed",profile.speed)
+        scaled(m.movement,"HomingAccelerationMagnitude",cfg.guidanceScale)
     end
-    if m.kind~="bomb" then
-        local minimum=m.kind=="rocket" and cfg.rocketLife or cfg.missileLife
-        local ok,life=pcall(function() return a:GetLifeSpan() end)
-        if ok and type(life)=="number" and life>0 and life<minimum then a:SetLifeSpan(minimum) end
+    scaled(a,"l_MaxSpeed",profile.speed)
+    scaled(a,"VariableLaunchSpeed",profile.speed)
+    local ok,life=pcall(function() return a:GetLifeSpan() end)
+    if ok and type(life)=="number" and life>0 and life<profile.life then a:SetLifeSpan(profile.life) end
+    local timer=field(a,"MissileLifetime")
+    if type(timer)=="number" and timer>=1 and timer<profile.life then
+        pcall(write,a,"MissileLifetime",profile.life)
     end
+    scaled(a,"MissileDetonationRadius",profile.fuse)
+    scaled(a,"BlastRadius",cfg.blastScale)
     if m.kind=="bomb" then
-        scaled(a,"BombInterpSpeed",cfg.guidanceScale)
-        scaled(a,"BlastRadius",cfg.blastScale)
         scaled(a,"w_BaseDamage",cfg.bombDamage)
-    else
-        if m.kind=="bml" then scaled(a,"g_BaseDamage",cfg.bmlDamage) end
-        if m.kind=="rocket" then
-            scaled(a,"g_BaseDamage",cfg.rocketDamage)
-            scaled(a,"BlastRadius",cfg.blastScale)
-        end
-        for _,k in ipairs({"GuidanceFactor","MissileInputMultiplier","l_Turn speed","l_YawSpeed"}) do
-            scaled(a,k,cfg.guidanceScale)
-        end
-        for _,k in ipairs({"ConeAngle","LockOnAngle"}) do
-            local n=field(a,k)
-            if n~=wider(n) then pcall(write,a,k,wider(n)) end
-        end
+    elseif m.kind=="bml" then
+        scaled(a,"g_BaseDamage",cfg.bmlDamage)
+    elseif m.kind=="rocket" then
+        scaled(a,"g_BaseDamage",cfg.rocketDamage)
+    end
+    for _,k in ipairs({"BombInterpSpeed","GuidanceFactor","MissileInputMultiplier",
+        "l_Turn speed","l_YawSpeed","l_PitchInterpSpeed","l_YawInterpSpeed"}) do
+        scaled(a,k,cfg.guidanceScale)
+    end
+    for _,k in ipairs({"ConeAngle","LockOnAngle"}) do
+        local n=field(a,k)
+        if n~=wider(n) then pcall(write,a,k,wider(n)) end
     end
     once(m.kind,"Player projectile detected: "..nameOf(a))
+end
+local function playerPod(o)
+    if not valid(o) then return false end
+    return same(pods[o:GetAddress()],o)
 end
 local function flight(m,t,dt)
     local a=m.actor
     if not valid(a) then return true end
     if not m.started then
         local inst=a.Instigator
-        if not same(inst,pawn) and not same(field(a,"g_Owner"),pawn.t_PlayerGameUnitRef)
-            and not same(a:GetOwner(),pawn) and not m.rack then
+        local owned=m.rack or same(inst,pawn) or same(field(a,"g_Owner"),pawn.t_PlayerGameUnitRef)
+            or same(a:GetOwner(),pawn)
+        if not owned and m.kind=="bml" then
+            owned=playerPod(inst) or playerPod(a:GetOwner()) or playerPod(field(a,"g_Owner"))
+        end
+        if not owned then
             m.wait=m.wait+dt
             return m.wait>1
         end
@@ -208,17 +280,34 @@ local function flight(m,t,dt)
         if launched==nil and valid(a:GetAttachParentActor()) then return end
         tune(m,t)
     end
-    if t-m.started>100 then return true end
+    if t-m.started>math.max(100,cfg.profiles[m.kind].life) then return true end
+    if not m.boosted and t-m.started<1 then boost(m) end
     local pos=a:K2_GetActorLocation()
-    if not hostile(m.unit) and (not m.retry or t>=m.retry) then pick(m,pos,t) end
+    if not hostile(m.unit) then
+        -- Coast through a short loss of targetability. No bursts while coasting.
+        if enemy(m.unit) and m.lastSeen and t-m.lastSeen<=cfg.retention and m.previous then
+            local elapsed=t-m.lastSeen
+            local shift=advance(vec(pos),m.lastShotPos,-1)
+            if length(shift)<200000*elapsed+5000 then
+                local estimate=advance(advance(m.previous,m.velocity,elapsed),shift,-1)
+                steer(m,estimate,dt)
+                m.coasting=true
+                return
+            end
+        end
+        if not m.retry or t>=m.retry then pick(m,pos,t) end
+    end
     if not hostile(m.unit) then return end
-    local r=delta(m.unit.ParentActor:K2_GetActorLocation(),pos)
+    if m.coasting then m.previous,m.lastPos,m.coasting=nil,nil,nil end
+    motion(m,m.unit.ParentActor,t)
+    m.lastShotPos=vec(pos)
+    local r=advance(m.lastPos,m.lastShotPos,-1)
     if m.kind=="bml" and not m.burst and closest(m.previous,r)<=cfg.bmlFuse*100 then
         m.burst=true
         burst(m,t)
     end
     m.previous=r
-    if t-m.started>=0.075 then steer(m,r,dt) end
+    if t-m.started>=0.04 then steer(m,r,dt) end
 end
 local function track(a,rack)
     if not valid(a) then return end
@@ -231,10 +320,30 @@ local function track(a,rack)
     if rack then shots[key].rack=true end
 end
 local function racks()
+    for id,pod in pairs(pods) do if not valid(pod) then pods[id]=nil end end
     for i=1,4 do
         pawn["WeaponArray"..i]:ForEach(function(_,ref)
             local w=ref:get()
-            if valid(w) then track(field(w,"MissileRef"),true) end
+            if not valid(w) then return end
+            if nameOf(w)=="WeaponBase_BMLAA_C" then
+                pods[w:GetAddress()]=w
+                local pod=field(w,"SalvoRef")
+                if valid(pod) then
+                    pods[pod:GetAddress()]=pod
+                    -- Leave timing, ammo consumption and firing input with the game.
+                    if pod.w_Firing==false and type(pod.w_SalvoProjectileCount)=="number" then
+                        if pod.w_SalvoProjectileCount~=cfg.bmlCount then
+                            pod.w_SalvoProjectileCount=cfg.bmlCount
+                        end
+                        if type(pod.w_FireDelay)=="number" and pod.w_FireDelay>cfg.bmlInterval then
+                            pod.w_FireDelay=cfg.bmlInterval
+                        end
+                        once("pod","BML-U pod count: "..tostring(pod.w_SalvoProjectileCount))
+                    end
+                end
+            else
+                track(field(w,"MissileRef"),true)
+            end
         end)
     end
 end
@@ -259,7 +368,21 @@ local function update()
         oldAngle,newAngle=n,wider(n)
         if oldAngle~=newAngle then pcall(write,p,"w_CurrentTargettingAngle",newAngle) end
     end
-    if t>=nextRack then nextRack=t+0.20 pcall(racks) end
+    -- Cap positive numeric countdowns only. Boolean lock state stays native.
+    for _,k in ipairs({"LockonCooldown","t_TargettingSystemCooldown"}) do
+        local remaining=field(p,k)
+        local last=cooldowns[k]
+        cooldowns[k]=type(remaining)=="number" and remaining or nil
+        if type(remaining)=="number" and type(last)=="number" and remaining<last
+            and remaining>cfg.lockCooldown and remaining<=5 then
+            if pcall(write,p,k,cfg.lockCooldown) then once(k,"Capped "..k) end
+        end
+    end
+    if t>=nextRack then
+        nextRack=t+0.10
+        local ok,err=pcall(racks)
+        if not ok then once("racks","Rack check failed: "..tostring(err)) end
+    end
     for id,m in pairs(shots) do
         local ok,done=pcall(flight,m,t,dt)
         if not ok then once("error"..m.kind,m.kind.." bypassed: "..tostring(done)) end

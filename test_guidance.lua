@@ -37,6 +37,7 @@ local p,pc=actor("FlyingPawn_C"),actor("Controller")
 function pc:K2_GetPawn() return p end
 function p:IsPlayerControlled() return true end
 function p:GetGameTimeSinceCreation() return time end
+p.LockonCooldown,p.t_TargettingSystemCooldown=0.5,0.35
 p.g_Team,p.t_PlayerGameUnitRef,p.w_CurrentTargettingAngle=1,actor("GameUnit_C"),30
 for i=1,4 do p["WeaponArray"..i]={ForEach=function() end} end
 local units={}
@@ -57,10 +58,12 @@ local function fire(name,owner)
     local a=actor(name)
     a.Instigator,a.s_launched,a.g_BaseDamage=owner,true,100
     a.p_CurrentForwardSpeed,a.GuidanceFactor,a.ConeAngle=100000,1,30
+    a.MissileDetonationRadius,a.MissileLifetime=1000,10
     begin(a)
     return a
 end
 tick(2)
+p.LockonCooldown,p.t_TargettingSystemCooldown=0.475,0.325
 local rear=unit(2,-100000,0)
 local flank=unit(2,-100000,3000)
 local friendly=unit(1,-100000,1500)
@@ -77,7 +80,7 @@ assert(one.g_BaseDamage==200 and math.abs(one.yaw)>179,"rear hemisphere")
 assert(two.yaw>175 and two.yaw<179,"salvo distribution")
 assert(ai.g_BaseDamage==100 and not ai.yaw,"AI isolation")
 assert(rack.GuidanceFactor==1,"attached")
-assert(p.w_CurrentTargettingAngle==46.5 and one.ConeAngle==46.5,"angles do not compound")
+assert(p.w_CurrentTargettingAngle==58.5 and one.ConeAngle==58.5,"angles do not compound")
 one.pos.X=-101950
 tick(1)
 local hp=flank.ParentActor.g_Health
@@ -93,11 +96,20 @@ local rocket=fire("SUB_URS_C",p)
 rocket.ProjectileMovement=actor("ProjectileMovementComponent")
 rocket.ProjectileMovement.Velocity={X=10000,Y=0,Z=0}
 tick(7)
-assert(rocket.life==18 and one.life==55 and ai.life==nil)
+assert(rocket.life==36 and one.life==80 and bomb.life==45 and ai.life==nil)
+assert(p.LockonCooldown==0.08 and p.t_TargettingSystemCooldown==0.08)
+assert(one.MissileLifetime==80 and ai.MissileLifetime==10 and rack.life==80)
 assert(rocket.ProjectileMovement.Velocity.Y>0)
-assert(bomb.BlastRadius==160 and bomb.w_BaseDamage==160 and bomb.yaw>0)
-assert(rocket.g_BaseDamage==150 and rocket.yaw==bomb.yaw)
-assert(rack.GuidanceFactor==1.35 and rack.yaw>rocket.yaw)
+local v=rocket.ProjectileMovement.Velocity
+assert(math.abs(math.sqrt(v.X*v.X+v.Y*v.Y+v.Z*v.Z)-12500)<0.1)
+assert(rocket.p_CurrentForwardSpeed==125000 and rack.p_CurrentForwardSpeed==140000)
+assert(one.p_CurrentForwardSpeed==135000 and bomb.p_CurrentForwardSpeed==120000)
+assert(ai.p_CurrentForwardSpeed==100000 and ai.MissileDetonationRadius==1000)
+assert(one.MissileDetonationRadius==1750 and rack.MissileDetonationRadius==1750)
+assert(rocket.MissileDetonationRadius==1600 and bomb.MissileDetonationRadius==1600)
+assert(bomb.BlastRadius==200 and bomb.w_BaseDamage==160 and bomb.yaw>0)
+assert(rocket.g_BaseDamage==150 and rocket.yaw>bomb.yaw)
+assert(rack.GuidanceFactor==1.7 and rack.yaw>rocket.yaw)
 one.dead=true
 flank.ParentActor.g_Health=0
 tick(14)
@@ -107,4 +119,88 @@ units={unit(2,4000001,0)}
 local outside=fire("MISSILE_MICRO_PLAYER_C",p)
 tick(14)
 assert(not outside.yaw,"40 km search bound")
-print("PASS: launch, steering, rear targets, dispersion, hit filtering, guidance tiers, range and map reset")
+reset()
+units={}
+p.LockonCooldown,p.t_TargettingSystemCooldown=true,0.2
+tick(3)
+p.t_TargettingSystemCooldown=0.225
+tick(1)
+assert(p.LockonCooldown==true and p.t_TargettingSystemCooldown==0.225,"ignore booleans and increasing timers")
+local moving=unit(2,300000,0)
+function moving.ParentActor:GetVelocity() return {X=0,Y=35000,Z=0} end
+local crossing=fire("MSSL_C",p)
+crossing.m_Target=moving
+tick(3)
+local first=crossing.yaw
+assert(first>0 and first<175*0.025,"turn acceleration starts below cap")
+tick(1)
+assert(crossing.yaw-first>first and crossing.yaw-first<=175*0.025,"turn ramp")
+tick(8)
+assert(crossing.yaw>13 and crossing.yaw<16,"lead on a crossing target")
+moving.ParentActor.pos.Y=300000
+tick(1)
+local before=crossing.yaw
+moving.g_Targettable=false
+tick(3)
+assert(crossing.yaw>before,"short dropout retains course correction")
+tick(55)
+crossing.yaw=0
+tick(4)
+assert(crossing.yaw==0,"stop after retention window")
+moving.g_Targettable=true
+tick(5)
+assert(crossing.yaw>0,"reacquire after dropout")
+moving.Immunity=true
+crossing.yaw=0
+tick(1)
+assert(crossing.yaw==0,"never coast onto immune units")
+local late=fire("XMA_C",p)
+late.p_CurrentForwardSpeed=0
+late.life=90
+late.MissileLifetime=120
+late.MissileDetonationRadius=nil
+tick(6)
+late.p_CurrentForwardSpeed=50000
+tick(20)
+assert(late.p_CurrentForwardSpeed==70000 and late.life==90 and late.MissileLifetime==120)
+local inert=fire("CANNON_AI_C",p)
+tick(10)
+assert(inert.p_CurrentForwardSpeed==100000 and not inert.life)
+reset()
+units={}
+p.t_CurrentTarget,p.t_CurrentLockedTarget=nil,nil
+local launcher=actor("WeaponBase_BMLAA_C")
+local pod=actor("BMLAA_C")
+launcher.SalvoRef=pod
+pod.w_Firing,pod.w_SalvoProjectileCount,pod.w_FireDelay=true,44,0.07
+function p.WeaponArray4:ForEach(callback) callback(1,launcher) end
+tick(6)
+assert(pod.w_SalvoProjectileCount==44,"do not alter a firing pod")
+pod.w_Firing=false
+tick(6)
+assert(pod.w_SalvoProjectileCount==96 and pod.w_FireDelay==0.035)
+local swarm={}
+for i=1,pod.w_SalvoProjectileCount do
+    local shot=fire("MISSILE_MICRO_C",nil)
+    shot.owner=pod
+    swarm[i]=shot
+end
+tick(8)
+for _,shot in ipairs(swarm) do assert(not shot.yaw,"empty sky") end
+local air=unit(2,-50000,0)
+air.ParentActor.name="AirUnit_C"
+local ship=unit(2,0,60000)
+ship.ParentActor.name="ShipUnit_C"
+unit(2,0,-70000)
+unit(1,1000,0)
+unit(0,500,0)
+tick(55)
+local counts={0,0,0}
+for _,shot in ipairs(swarm) do
+    assert(shot.yaw and shot.g_BaseDamage==200)
+    local group=math.abs(shot.yaw)>179 and 1 or (shot.yaw>0 and 2 or 3)
+    counts[group]=counts[group]+1
+end
+assert(counts[1]==32 and counts[2]==32 and counts[3]==32,"96 missiles shared among air, ship and ground without HUD targets")
+print("PASS: 96-shot pod, empty HUD, delayed targets, all directions and hostile-only distribution")
+print("PASS: ownership, launch, lock time and angle, turn ramp, response, lead, retention, speed, life, radii and salvo targeting")

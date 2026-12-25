@@ -295,7 +295,10 @@ class Table:
 
 
 DEFAULTS = dict(
-    stdm=600,
+    stdm=400,
+    stdm2=250,
+    bml_free=True,
+    bml_reload=6.0,
     ammo=3.0,
     reload=0.45,
     reach=1.0,
@@ -370,6 +373,8 @@ def options(user):
         raise ValueError("Unknown setting: " + str(set(c) - set(DEFAULTS)))
     for k, lo, hi in [
         ("stdm", 1, 9999),
+        ("stdm2", 1, 9999),
+        ("bml_reload", 0.3, 600),
         ("ammo", 0.1, 20),
         ("reload", 0.1, 4),
         ("reach", 0.25, 4),
@@ -396,6 +401,8 @@ ALLIES = ("Better Project W", "Enhanced squads", "Stock")
 def weapons(tab, c):
     ids = []
     report = {}
+    # Save the stock manual salvo filter before the guided rocket edits.
+    manual_salvo = tab.rows["URS"]["TargetType"][3]
     for key, row in tab.rows.items():
         if key in SKIP:
             continue
@@ -418,7 +425,7 @@ def weapons(tab, c):
         if key == "MSSL":
             ammo = c["stdm"]
         if key == "MSSL_Multi2":
-            ammo = max(ammo, c["stdm"] // 2)
+            ammo = c["stdm2"]
         reload = number("ReloadTime")
         if reload >= 1:
             reload = max(0.3, reload * c["reload"])
@@ -426,6 +433,12 @@ def weapons(tab, c):
         if key == "MSSL" and c["dual_lock"]:
             tab.write(key, "MaxMultiLock", 2)
             tab.write(key, "SalvoMaxMultiLock", 2)
+        if key == "BMLAA":
+            reload = c["bml_reload"]
+            # One launcher per trigger. The pod's runtime count controls the burst.
+            tab.write(key, "SalvoMaxMultiLock", 96)
+            if c["bml_free"]:
+                tab.write(key, "TargetType", manual_salvo)
         # Reuse the shipped high-agility projectile. Keep STDM's universal target filter.
         # Exclude racks, anti-ship missiles and semi-active guidance.
         if c["high_agility"] and key in ("MSSL", "XMA4"):

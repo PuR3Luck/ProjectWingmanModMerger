@@ -187,25 +187,23 @@ class Editor:
         for i, args in enumerate(
             [
                 ("stdm", "STDM rounds", "Base count before game modifiers"),
+                ("stdm2", "STDM-2 rounds", "Separate reserve for the two-missile rack"),
                 ("ammo", "Other ammo multiplier", "3 = triple the original ammunition"),
                 ("reload", "Reload time multiplier", "0.45 = 45% of original time"),
             ],
             1,
         ):
             field(w, i, *args)
-        toggle(w, 4, "dual_lock", "STDM dual lock and paired launches")
-        toggle(w, 5, "guided", "Guided bomb and rocket targeting (experimental)")
+        toggle(w, 5, "dual_lock", "STDM dual lock and paired launches")
+        toggle(w, 6, "guided", "Guided bomb and rocket targeting (experimental)")
         toggle(
             w,
-            6,
+            7,
             "high_agility",
             "Use the HMAA class for STDM and single-rack MLAA (experimental)",
         )
-        ttk.Label(
-            w,
-            text="The package controls acquisition. A separate script is needed for in-flight steering.",
-            style="Hint.TLabel",
-        ).grid(row=7, column=0, columnspan=4, sticky="w", pady=5)
+        toggle(w, 8, "bml_free", "BML-U free fire (requires WingmanGuidance for homing)")
+        field(w, 9, "bml_reload", "BML-U reload (s)", "Independent of the reload multiplier")
         ranges = tab("Lock range", "Maximum lock distance in metres")
         toggle(
             ranges,
@@ -371,7 +369,7 @@ class Editor:
             self.weapon.set("stdm")
         self.pick()
         self.status.set(
-            f"Preview   /   {len(report['aircraft'])} aircraft    {len(self.report)} weapons    {len(report['tables'])} tables    STDM {self.report['stdm']['WeaponAmmo']}"
+            f"Preview   /   {len(report['aircraft'])} aircraft    {len(self.report)} weapons    {len(report['tables'])} tables    STDM {self.report['stdm']['WeaponAmmo']}    STDM-2 {self.report['stdm2']['WeaponAmmo']}"
         )
         return data
 

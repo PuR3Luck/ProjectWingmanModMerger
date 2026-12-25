@@ -12,7 +12,7 @@ A small, offline Project Wingman mod builder for the Steam 2.x release with Fron
 
 ## Default profile
 
-- 600 STDM rounds before mission modifiers, dual lock, 3x other ammunition and 45% reload times for weapons with at least a one-second reload. The double rack has a separate reserve of at least half the standard reserve.
+- 400 STDM rounds and 250 STDM-2 rounds before mission modifiers, dual lock, 3x other ammunition and 45% reload times for weapons with at least a one-second reload. The two reserves are independent fields on the Weapons tab. Older profiles keep their saved STDM count and default to 250 for STDM-2 when the field is absent. Per-weapon overrides still take priority.
 - **Lock range** sets maximum acquisition distances. STDM and STDM-2 get 20,000 m, special missiles including BML-U get 40,000 m, and guided conventional bombs and rockets get 10,000 m. Close targets remain eligible. Old profiles retain the legacy multiplier until you select separate ranges. Weapon overrides take priority. Guns, unguided standoff weapons, EUFB and railguns retain their original targeting.
 - STDM and single-rack MLAA use the existing HMAA weapon class for agility. This can change model, damage and behaviour, including against ground targets. Turn it off to restore their original classes.
 - Experimental guided targeting for conventional bombs and rockets uses the game's guided bomb and ground missile filters. Some original names still say unguided. URS salvo size increases to ten. The package alone changes targeting eligibility. See the optional flight script for steering and damage.
@@ -34,15 +34,29 @@ The Lua script is separate from the package and the AI mod. It uses the same pla
 | Setting | Default | Intended effect |
 |---|---:|---|
 | bmlRange | 40,000 m | Scan in all directions after launch, share targets across the salvo and reacquire on loss |
-| bmlTurn / missileTurn / groundTurn | 210 / 110 / 55 degrees per second | Limit additional steering on each axis. Ground steering is an approximation of MLAA-like tracking |
-| angleScale / guidanceScale | 1.55 / 1.35 | Widen supported angle fields and increase available native guidance coefficients |
-| leadSeconds | 2.5 s | Cap the look-ahead time when estimating target motion |
+| bmlCount / bmlInterval | 96 / 0.035 s | Set idle BML-U pods to 96 projectiles and cap the delay between launches |
+| lockCooldown | 0.08 s | Cap observed decreasing numeric lock and targeting cooldowns. Boolean flags and increasing timers are left alone. HUD acquisition can take longer |
+| angleScale / guidanceScale | 1.95 / 1.7 | Widen supported angle fields up to 90 degrees and scale available guidance coefficients |
+| leadSeconds | 4 s | Limit look-ahead for moving targets. Estimate motion from recent positions when the engine reports zero velocity |
+| retention / retrySeconds | 1.25 / 0.075 s | Coast through brief tracking loss, then retry acquisition. Destroyed, immune and friendly targets are excluded |
 | bmlDamage | 2x | Scale native direct damage where available |
-| bmlFuse / bmlSplash | 18 / 55 m | Trigger one extra burst near the primary. Secondary hostile targets take up to 55% of scaled damage, falling to zero at the edge |
-| bombDamage / rocketDamage / blastScale | 1.6x / 1.5x / 1.6x | Scale exposed damage and blast fields where present |
-| missileLife / rocketLife | 55 / 18 s | Extend shorter positive actor lifespans. Internal projectile timers can still end flight earlier |
+| bmlFuse / bmlSplash | 25 / 55 m | Trigger one extra burst near the primary. Secondary hostile targets take up to 55% of scaled damage, falling to zero at the edge |
+| bombDamage / rocketDamage / blastScale | 1.6x / 1.5x / 2x | Scale exposed damage and blast fields where present |
 
-BML-U keeps its 44-round salvo setting. The script searches behind you **after launch**. The HUD may still need a forward lock to fire. Terrain, speed, target availability and native guidance can limit hits. The script skips unknown classes and uses player ownership or rack references. Projectiles with different movement systems may ignore rotation or lack tunable properties. Angle units are inferred from field values.
+Edit the four entries under `profiles` in the installed script. Turn and acceleration are limits on the additional steering per axis. Speed is a one-time launch boost where the game exposes motion data. Life extends shorter positive timers. The fuse multiplier applies to the native detonation distance where available. Blast radius determines how far damage spreads.
+
+| Profile | Turn (°/s) | Acceleration (°/s²) | Speed | Life | Fuse |
+|---|---:|---:|---:|---:|---:|
+| BML-U | 285 | 3,800 | 1.35x | 80 s | 1.75x |
+| Other missiles | 175 | 2,350 | 1.40x | 80 s | 1.75x |
+| Guided rockets | 95 | 1,250 | 1.25x | 36 s | 1.60x |
+| Guided bombs | 85 | 1,150 | 1.20x | 45 s | 1.60x |
+
+**BML-U free fire** is enabled by default in Weapons. The package uses the original unguided rocket targeting filter to request manual launch with the normal fire button. It keeps the BML-U launcher and sets the salvo lock limit to 96. The script sets the actual pod count independently of reserve ammo. Select BML-U and fire even with no target box. Air, ship and ground targets in any direction become eligible after launch. Missiles search again when no targets are available. They do not add HUD boxes. Uncheck free fire and rebuild to restore native targeting, especially if playing without the script.
+
+**BML-U reload** defaults to 6 seconds on the Weapons tab. This value is independent of the global reload multiplier. A per-weapon reload override takes priority.
+
+Manual firing, pod count and guidance need live testing. Check for `BML-U pod count: 96` in the UE4SS log. Terrain, speed, target availability and native guidance can limit hits. The script skips unknown classes and uses player ownership or rack references. Projectiles with different movement systems may ignore rotation or lack tunable properties. Angle units are inferred from field values.
 
 Run `lua test_guidance.lua` with Lua 5.4 from this directory to simulate launches without the game. For a flight check, look for `[WingmanGuidance]` in `ue4ss/UE4SS.log` after spawning and firing each type. Try free mission mode first. Confirm a rear target receives missiles, then check a turning air target and a moving ground target.
 
