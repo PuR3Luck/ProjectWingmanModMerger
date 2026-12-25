@@ -189,30 +189,48 @@ class Editor:
                 ("stdm", "STDM rounds", "Base count before game modifiers"),
                 ("ammo", "Other ammo multiplier", "3 = triple the original ammunition"),
                 ("reload", "Reload time multiplier", "0.45 = 45% of original time"),
-                (
-                    "reach",
-                    "Lock range multiplier",
-                    "Acquisition only, not missile turning",
-                ),
-                ("rocket_range", "Rocket lock range (m)", "Ground targets"),
-                ("bomb_range", "Bomb lock range (m)", "Guided bomb targeting"),
             ],
             1,
         ):
             field(w, i, *args)
-        toggle(w, 7, "dual_lock", "STDM dual lock and paired launches")
-        toggle(w, 8, "guided", "Guided bomb and rocket targeting (experimental)")
+        toggle(w, 4, "dual_lock", "STDM dual lock and paired launches")
+        toggle(w, 5, "guided", "Guided bomb and rocket targeting (experimental)")
         toggle(
             w,
-            9,
+            6,
             "high_agility",
             "Use the HMAA class for STDM and single-rack MLAA (experimental)",
         )
         ttk.Label(
             w,
-            text="Blast radius and direct damage are fixed by the game projectile.",
+            text="The package controls acquisition. A separate script is needed for in-flight steering.",
             style="Hint.TLabel",
-        ).grid(row=10, column=0, columnspan=4, sticky="w", pady=5)
+        ).grid(row=7, column=0, columnspan=4, sticky="w", pady=5)
+        ranges = tab("Lock range", "Maximum lock distance in metres")
+        toggle(
+            ranges,
+            1,
+            "tiered_ranges",
+            "Use separate standard and special missile distances",
+        )
+        field(ranges, 2, "stdm_range", "STDM / STDM-2", "Both standard launchers")
+        field(
+            ranges,
+            3,
+            "special_range",
+            "Special missiles",
+            "Includes BML-U, MLAA and MLAG",
+        )
+        field(ranges, 4, "rocket_range", "Guided rockets", "URS, URM and URMB")
+        field(ranges, 5, "bomb_range", "Guided bombs", "Conventional bombs")
+        field(
+            ranges, 6, "reach", "Legacy multiplier", "Used when separate ranges are off"
+        )
+        ttk.Label(
+            ranges,
+            text="Per-weapon overrides take priority. Clear them to inherit these settings.\nA lock does not guarantee the projectile can fly that far.",
+            style="Hint.TLabel",
+        ).grid(row=7, column=0, columnspan=4, sticky="w", pady=12)
         a = tab("Aircraft", "Campaign, Frontline 59 and Conquest")
         for i, (k, label) in enumerate(
             [
@@ -246,7 +264,7 @@ class Editor:
         field(q, 6, "retreat", "Retreat threshold (%)", "Better Project W")
         ttk.Label(
             q,
-            text="With Num Lock on, use the number pad for wingman orders.\n1  Attack target     2  Cover me     3  Free hunt     4  Ground attack     5  Objectives\n\nThe external tactical AI stays separate from the generated package.",
+            text="With Num Lock on, use the number pad for wingman orders.\n1  Attack target     2  Cover me     3  Free hunt     4  Ground attack     5  Objectives\nXbox controller — hold View first, then use Up, Down, Left, Right or Y respectively.\nThe external tactical AI stays separate from the generated package.",
             style="Hint.TLabel",
         ).grid(row=8, column=0, columnspan=4, sticky="w", pady=12)
         f = tab("Per weapon", "Individual overrides")

@@ -1,6 +1,7 @@
 """Run with python -m unittest -v, optionally setting PW_PAKS for live input."""
 
 import os
+import struct
 from pathlib import Path
 import tempfile
 import unittest
@@ -87,6 +88,41 @@ class GameTests(unittest.TestCase):
                     )
         self.assertFalse(any("Allied" in key for key in tables))
         self.assertEqual(buf, h.build(GAME, {})[0])
+
+    def test_ranges_and_swarm(self):
+        buf, _ = h.build(GAME, {})
+        rows = self.tables(buf)["DWeaponDB"]
+        groups = {
+            10000: "UGBS UGBL UGBS_Multi3 GBS GBS_Multi3 BDU16 URS URM URMB",
+            20000: "MSSL MSSL_Multi2",
+            40000: "BMLAA XMA4 XMA4_Multi2 XMA4_Multi3 SAAM QAAM AGM AGM_Multi2 ADM ADM-1 ASM ASM-1 HVSM HISM EUBM RDBM",
+        }
+        actual = {
+            name: struct.unpack("<f", row["LockonRange"][3])[0]
+            for name, row in rows.items()
+            if name not in h.SKIP
+        }
+        self.assertEqual(
+            {k: v for k, v in actual.items() if v},
+            {k: km for km, keys in groups.items() for k in keys.split()},
+        )
+        self.assertEqual(h.integer(rows["BMLAA"]["SalvoMaxMultiLock"][3]), 44)
+        self.assertNotEqual(
+            rows["BMLAA"]["WeaponClass"][3], rows["QAAM"]["WeaponClass"][3]
+        )
+
+    def test_range_priority(self):
+        _, report = h.build(
+            GAME,
+            {"special_range": 35000, "overrides": {"bmlaa": {"LockonRange": 39000}}},
+        )
+        self.assertEqual(report["weapons"]["bmlaa"]["LockonRange"], 39000)
+        self.assertEqual(report["weapons"]["mlaa"]["LockonRange"], 35000)
+        _, legacy = h.build(
+            GAME, {"reach": 1.35, "rocket_range": 3800, "bomb_range": 4800}
+        )
+        self.assertEqual(legacy["weapons"]["stdm"]["LockonRange"], 3780)
+        self.assertEqual(legacy["weapons"]["urs"]["LockonRange"], 3800)
 
     def test_presets(self):
         for mode in h.MODES:

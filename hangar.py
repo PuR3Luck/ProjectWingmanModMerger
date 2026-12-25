@@ -298,9 +298,12 @@ DEFAULTS = dict(
     stdm=600,
     ammo=3.0,
     reload=0.45,
-    reach=1.35,
-    rocket_range=3800,
-    bomb_range=4800,
+    reach=1.0,
+    tiered_ranges=True,
+    stdm_range=20000,
+    special_range=40000,
+    rocket_range=10000,
+    bomb_range=10000,
     guided=True,
     high_agility=True,
     dual_lock=True,
@@ -321,10 +324,48 @@ DEFAULTS = dict(
 OUT = "~Hangar_P.pak"
 # The two debug rows and unfinished CBL are deliberately excluded.
 SKIP = {"Empty", "SalvoTest", "===SEPARATOR===", "CBL"}
+STANDARD = {"MSSL", "MSSL_Multi2"}
+BOMBS = {"UGBS", "UGBL", "UGBS_Multi3", "BDU16", "GBS", "GBS_Multi3"}
+ROCKETS = {"URS", "URM", "URMB"}
+SPECIAL = {
+    "XMA4",
+    "XMA4_Multi2",
+    "XMA4_Multi3",
+    "SAAM",
+    "QAAM",
+    "AGM",
+    "AGM_Multi2",
+    "ADM",
+    "ADM-1",
+    "ASM",
+    "ASM-1",
+    "HVSM",
+    "HISM",
+    "RDBM",
+    "BMLAA",
+    "EUBM",
+}
+
+
+def lock_range(key, original, c):
+    """Acquisition distance in metres. Preserve manual weapons and legacy profiles."""
+    if c["guided"] and key in ROCKETS:
+        return c["rocket_range"]
+    if c["guided"] and key in BOMBS:
+        return c["bomb_range"]
+    if not c["tiered_ranges"]:
+        return round(original * c["reach"])
+    if key in STANDARD:
+        return c["stdm_range"]
+    if key in SPECIAL:
+        return c["special_range"]
+    return max(10000, original) if original > 0 else 0
 
 
 def options(user):
     c = {**DEFAULTS, **user}
+    if "reach" in user and "tiered_ranges" not in user:
+        c["tiered_ranges"] = False
     if set(c) != set(DEFAULTS):
         raise ValueError("Unknown setting: " + str(set(c) - set(DEFAULTS)))
     for k, lo, hi in [
@@ -332,8 +373,10 @@ def options(user):
         ("ammo", 0.1, 20),
         ("reload", 0.1, 4),
         ("reach", 0.25, 4),
-        ("rocket_range", 500, 15000),
-        ("bomb_range", 500, 15000),
+        ("stdm_range", 500, 99999),
+        ("special_range", 500, 99999),
+        ("rocket_range", 500, 99999),
+        ("bomb_range", 500, 99999),
         ("ace_level", 1, 10),
         ("cooldown", 0, 600),
         ("limit", 1, 10),
@@ -379,7 +422,7 @@ def weapons(tab, c):
         reload = number("ReloadTime")
         if reload >= 1:
             reload = max(0.3, reload * c["reload"])
-        reach = round(number("LockonRange") * c["reach"])
+        reach = lock_range(key, number("LockonRange"), c)
         if key == "MSSL" and c["dual_lock"]:
             tab.write(key, "MaxMultiLock", 2)
             tab.write(key, "SalvoMaxMultiLock", 2)
@@ -388,13 +431,11 @@ def weapons(tab, c):
         if c["high_agility"] and key in ("MSSL", "XMA4"):
             copy("QAAM", "WeaponClass")
         if c["guided"]:
-            if key in ("UGBS", "UGBL", "UGBS_Multi3", "BDU16", "GBS", "GBS_Multi3"):
+            if key in BOMBS:
                 copy("GBS", "TargetType")
-                reach = c["bomb_range"]
                 tab.write(key, "MaxMultiLock", 3 if key.endswith("Multi3") else 1)
-            if key in ("URS", "URM", "URMB"):
+            if key in ROCKETS:
                 copy("AGM", "TargetType")
-                reach = c["rocket_range"]
                 tab.write(key, "MaxMultiLock", 1)
                 if key == "URS":
                     tab.write(key, "SalvoMaxMultiLock", 10)
