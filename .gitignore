@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+backups/
+settings.json
+*.sav
+*.pak
+*.uasset
+*.uexp
+*.dll
+*.zip
+*.ini
+*.log
+*.tmp
+.ruff_cache/
+
