@@ -1,4 +1,4 @@
-# Wingman Hangar
+# PW Mod Merger
 
 A small, offline Project Wingman mod builder for the Steam 2.x release with Frontline 59. This independent tool takes inspiration from Project Sicario. It combines player loadouts, weapon settings and Conquest presets into one UE4 package. It can import selected weapon edits from other mods. It does not read Sicario patch scripts or merge arbitrary Unreal assets.
 
